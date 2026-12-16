@@ -1,5 +1,57 @@
 # Novità di Orario chiaro
 
+## 2.0.0 (16/12/2026)
+
+### Attenzione: nuovo formato dei dati
+- La 2.0.0 riparte da zero con un nuovo formato dei salvataggi,
+  **incompatibile con le versioni 1.x**. I vecchi file di salvataggio
+  vengono rifiutati e conviene eliminarli; i dati salvati nel browser dalle
+  versioni 1.x vengono cancellati all'apertura. Basta reimportare il
+  cartellino da IRIS.
+
+### Dovuto giornaliero e orario settimanale
+- Il **dovuto giornaliero** è quello di IRIS nei giorni importati,
+  altrimenti quello del tuo **orario settimanale** (lunedì–venerdì, con data
+  "Valido dal" e storico dei cambi), altrimenti 07:12. Sabato e domenica
+  hanno dovuto 0.
+- Se il dovuto di IRIS non coincide con il tuo orario settimanale compare un
+  avviso con **"Adegua orario settimanale"**, che propone i valori di IRIS
+  da confermare. I festivi (dovuto IRIS 0) non sono differenze.
+- Al posto del dovuto modificabile c'è **"Straordinari da svolgere"**: serve
+  solo a calcolare l'uscita prevista e le ore mancanti e non viene salvato.
+- Avviso se il dovuto è positivo ma inferiore a 06:00.
+
+### Saldo e straordinari
+- Nuova voce **"Saldo del giorno"** = totale − dovuto, come la flessibilità
+  di IRIS: in rosso il debito, in verde gli straordinari.
+- **Straordinari** = saldo positivo. Nei fine settimana tutte le ore sono
+  straordinari.
+- Nel calendario, sotto il nome del mese, il **saldo del mese** ("Debito" o
+  "Straordinari"): i giorni passati senza dati contano come debito, oggi
+  conta solo a dovuto raggiunto, i giorni da sistemare (timbrature
+  sbilanciate) sono esclusi e segnalati. Per i mesi passati c'è il
+  confronto con IRIS (Ore rese − Ore dovute).
+- Le **giornate intere** (FERIE, LA, RCOMS, MVISM, MD100) valgono il dovuto
+  giornaliero.
+- I giustificativi fuori dalla fascia 9-12 contano fino al dovuto
+  giornaliero.
+- L'uscita prevista aggiunge sempre la pausa pranzo se non è stata fatta;
+  per il continuato vale l'uscita minima (06:00).
+
+### Giustificativi
+- Nuovo codice **MD100** (malattia retribuita al 100%): copre la giornata e
+  prevale su timbrature e altri giustificativi.
+- Riconosciuti i codici IRIS che contengono cifre.
+
+### Importazione e salvataggio
+- Dopo un'importazione il pulsante si chiama **"Nuova importazione"**;
+  il riquadro riaperto ha **"Annulla"** e una nota che spiega che i mesi già
+  importati restano.
+- Il file di salvataggio ha data e ora nel nome
+  (`orario-chiaro-AAAAMMGG-HHMMSS.json`); righe di aiuto spiegano la
+  differenza tra salvataggio nel browser e su file.
+- Tolta la sezione "Strumenti · esempio filtrato".
+
 ## 1.2.0 (16/12/2026)
 
 ### Trasferte

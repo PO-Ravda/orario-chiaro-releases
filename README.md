@@ -2,8 +2,9 @@
 
 Pagina web per tenere sotto controllo la giornata lavorativa di chi usa
 **IRIS (IrisWEB)** per le presenze: timbrature, giustificativi, ore lavorate,
-assenze nella fascia obbligatoria 09:00–12:00, ore mancanti, straordinari,
-orario di uscita previsto e uscita minima. Importa il cartellino dal PDF
+saldo del giorno e del mese (debito o straordinari), assenze nella fascia
+obbligatoria 09:00–12:00, ore mancanti, orario di uscita previsto e uscita
+minima. Importa il cartellino dal PDF
 "Stampa cartellino", confronta i propri calcoli con quelli di IRIS e prepara
 l'elenco dei movimenti da richiedere per mettere in quadratura il cartellino.
 
@@ -12,7 +13,7 @@ l'elenco dei movimenti da richiedere per mettere in quadratura il cartellino.
 È un **unico file HTML** (`index.html`), senza installazione e senza
 connessione a server: si apre con qualsiasi browser, anche dal disco.
 
-**Versione attuale: 1.2.0**. Novità e storico in [`CHANGELOG.md`](CHANGELOG.md).
+**Versione attuale: 2.0.0**. Novità e storico in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Come iniziare
 
@@ -38,21 +39,31 @@ Il riquadro "Importa da IRIS" guida in quattro passaggi:
 La prima volta il browser chiede il permesso di leggere gli appunti; in
 Firefox compare un piccolo pulsante "Incolla" da cliccare. Si possono
 importare più mesi, anche in momenti diversi: ogni importazione aggiorna solo
-i giorni che contiene.
+i giorni che contiene. Dopo un'importazione il riquadro si riduce a una riga:
+**"Nuova importazione"** lo riapre, **"Annulla"** lo richiude senza cambiare
+nulla.
 
 ### La giornata
 
 - Scegli il giorno nel **calendario**: i puntini indicano i giorni da IRIS
   (blu), con modifiche da inserire (arancione), con richieste in attesa
-  (viola) e da controllare (rosso).
+  (viola) e da controllare (rosso). Sotto il nome del mese c'è il **saldo
+  del mese** (debito o straordinari), confrontato con IRIS per i mesi
+  passati.
+- Il **dovuto giornaliero** viene da IRIS nei giorni importati, altrimenti
+  dal tuo **orario settimanale** ("Imposta orario settimanale", dal lunedì
+  al venerdì, valido da una data), altrimenti è 07:12. Se IRIS e il tuo
+  orario non coincidono, la pagina propone di adeguarlo.
+- **"Straordinari da svolgere"**: indica quanto vuoi fermarti in più e
+  l'uscita prevista si sposta di conseguenza (non viene salvato).
 - Inserisci o correggi **timbrature** e **giustificativi** (PB, RECPB,
-  TRASA e TOREV per le trasferte, FERIE, LA, RCOMS, MVISM). Nelle giornate
+  TRASA e TOREV per le trasferte, FERIE, LA, RCOMS, MVISM, MD100). Nelle giornate
   intere (lavoro agile, ferie…) la pagina controlla quali altri istituti
   sono ammessi. Ogni voce mostra il suo stato: **IRIS**,
   **da inserire** in IRIS o **in attesa** di autorizzazione.
 - Il **riepilogo** mostra totale ore (con il confronto "IRIS: 07:14 ✓"),
-  assenze 9-12, ore mancanti, straordinari, uscita prevista e uscita minima
-  (06:00). Sotto compaiono gli avvisi sulle situazioni da sistemare.
+  saldo del giorno, straordinari, assenze 9-12, ore mancanti, uscita
+  prevista e uscita minima (06:00). Sotto compaiono gli avvisi sulle situazioni da sistemare.
 - La spunta **"Recupera assenze 9-12"** sceglie se le assenze nella fascia
   obbligatoria saranno coperte da un permesso (spunta tolta) o recuperate in
   giornata (spunta messa).
@@ -75,8 +86,14 @@ una finestra mostra le due versioni e ti chiede quale tenere.
 ### Salvare
 
 Il salvataggio è facoltativo: automatico nel browser (spunta) e/o su file
-("Salva su file", "Carica da file"). Si salvano solo date, orari, codici e
-totali.
+("Salva su file", "Carica da file"). Il salvataggio nel browser resta solo su
+quel browser e quel computer e non è una copia di sicurezza; il file
+(`orario-chiaro-AAAAMMGG-HHMMSS.json`) si conserva dove vuoi. Si salvano solo
+date, orari, codici, totali e orario settimanale.
+
+**Dalla versione 2.0.0** il formato dei salvataggi è nuovo e incompatibile
+con le versioni 1.x: i vecchi file non si caricano più e conviene
+eliminarli; basta reimportare il cartellino da IRIS.
 
 ## Regole di calcolo
 
@@ -86,7 +103,7 @@ uscita prevista, giustificativi, trasferte, stati e riconciliazione) sono in
 codice e casi di test, nel commento in testa a `index.html`.
 
 Le regole riflettono l'orario di lavoro per cui la pagina è nata (dovuto
-giornaliero 07:12, fascia obbligatoria 09:00–12:00, minimo 06:00, pausa
+giornaliero predefinito 07:12, fascia obbligatoria 09:00–12:00, minimo 06:00, pausa
 pranzo di 30 minuti tra le 12:00 e le 14:59): verificale con il tuo ufficio
 del personale prima di farci affidamento.
 

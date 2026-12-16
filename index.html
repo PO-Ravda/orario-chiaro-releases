@@ -35,8 +35,9 @@
  Pagina per gestire le giornate lavorative di un dipendente della Regione
  Valle d'Aosta: timbrature e giustificativi inseriti a mano o importati da
  IRIS (IrisWEB, applicativo presenze), calcolo di ore lavorate, assenze nella
- fascia obbligatoria 09:00-12:00, ore mancanti, straordinari, uscita prevista
- e uscita minima, con confronto con i totali calcolati da IRIS.
+ fascia obbligatoria 09:00-12:00, saldo del giorno (debito o straordinari),
+ ore mancanti, uscita prevista e uscita minima, con confronto con i totali
+ calcolati da IRIS.
  Contiene anche una calcolatrice di orari indipendente.
 
  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -46,7 +47,7 @@
    giornate, una visualizzata alla volta (currentKey).
  - Timbratura: { id, time, direction "E"|"U", auto, service, iris }
    (il campo "conflict" dei salvataggi precedenti è ignorato).
- - Giornata: { key, due, dueManual, recover, stamps, justs, iris, sent }
+ - Giornata: { key, recover, stamps, justs, iris, sent }
    con sent = { chiave operazione: "AAAA-MM-GG" } (R24).
  - Giustificativo: { id, code, kind, start, end, minutes, auto, iris }.
    kind: "interval" (dalle/alle), "duration" (durata), "day" (giornata intera).
@@ -58,8 +59,14 @@
  - Uscita sbilanciata: USCITA senza ENTRATA aperta che la preceda.
  - Entrata sbilanciata: ENTRATA seguita da un'altra ENTRATA senza USCITA.
    L'ultima entrata ancora aperta non è sbilanciata (si è al lavoro).
- - Orario dovuto del giorno: default 07:12, da IRIS se importato, oppure
-   impostato a mano per il singolo giorno (es. 06:00 per il continuato).
+ - Dovuto giornaliero: ore dovute del giorno (R2), da IRIS se importato,
+   altrimenti dall'orario settimanale o 07:12; 0 sabato e domenica.
+ - Orario settimanale: dovuto dal lunedì al venerdì valido da una data
+   fino al cambio successivo (weeklySchedules, salvato).
+ - Saldo del giorno: totale - dovuto giornaliero (= flessibilità di IRIS);
+   negativo = debito, positivo = straordinari.
+ - Straordinari da svolgere: tempo in più che si vuole fare nel giorno,
+   solo per l'uscita prevista e le ore mancanti (extraWork, non salvato).
  - Fascia obbligatoria: 09:00-12:00. Fascia pausa pranzo: 12:00-14:59.
  - Periodo coperto: lavoro (timbrature e TRASA) più giustificativi a
    intervallo che coprono tempo.
@@ -75,12 +82,26 @@
        verso (al massimo due timbrature per minuto). Il pulsante
        "Inserisci" si disabilita solo per il doppione vero.
 
- R2  Orario dovuto del giorno
-     - Default 07:12; se il giorno è importato da IRIS si usa il dovuto IRIS
-       (H lav. - flessibilità; 0 nei giorni festivi/non lavorativi).
-     - Modificabile per il solo giorno visualizzato; "Ripristina" torna al
-       valore di riferimento (IRIS o 07:12).
-     - Usato da ore mancanti e uscita prevista. NON usato dagli straordinari.
+ R2  Dovuto giornaliero e orario settimanale
+     - Dovuto giornaliero, in ordine: dovuto IRIS se il giorno è importato
+       (H lav. - flessibilità; 0 nei festivi e non lavorativi); 0 il sabato e
+       la domenica; orario settimanale in vigore nella data; 07:12.
+     - Nella sezione Giorno è solo in lettura, con la provenienza ("Da
+       IRIS", "Orario settimanale dal ...", "Predefinito", "Sabato e
+       domenica"), e accanto il pulsante "Imposta orario settimanale".
+     - Orario settimanale: cinque valori dal lunedì al venerdì e "Valido
+       dal" (default lunedì della settimana corrente, modificabile); vale
+       fino al successivo; le date precedenti mantengono l'orario allora in
+       vigore. Elenco degli orari con "elimina". Totale settimanale solo
+       informativo (part-time non gestiti). Salvato.
+     - Confronto con IRIS (dueMismatch): giorni lavorativi importati con
+       dovuto IRIS positivo diverso dall'orario settimanale -> riquadro
+       giallo e "Adegua orario settimanale", che apre la finestra con la
+       proposta (dal lunedì della prima settimana diversa, per ogni giorno
+       il valore IRIS più frequente da lì in poi): si salva solo
+       confermando. Un dovuto IRIS 0 non è mai una differenza.
+     - Dovuto positivo ma inferiore a 06:00: ammesso, con errore (R18).
+     - Usato da saldo, straordinari, ore mancanti, uscita prevista, R17.
 
  R3  Ordinamento e accoppiamento
      - Timbrature sempre trattate in ordine di orario; nello stesso minuto
@@ -105,8 +126,6 @@
        pausa (pausa minima di 30 minuti).
      - Un giustificativo a intervallo può coprire la pausa pranzo
        (es. RCOMS 09:00-15:00: nessuna pausa decurtata).
-     - Eccezione 6 ore: nessuna pausa se dovuto = 06:00 ed esistono
-       esattamente 2 timbrature E -> U di durata esatta 6 ore.
 
  R5  Tabella del giorno
      - Colonne: Origine, Verso/Tipo, Orario, Ore lavorate/Effetto, Azioni.
@@ -127,7 +146,8 @@
      - + giustificativi a intervallo che coprono tempo (solo la parte non
        già lavorata), con la regola R17 per la parte fuori 9-12.
      - + giustificativi a durata (con R17).
-     - Con un giustificativo a giornata intera il totale è 07:12 (R28).
+     - Con un giustificativo a giornata intera il totale è il dovuto
+       giornaliero (R28).
      - - RECPB (durata o lunghezza dell'intervallo).
      - L'entrata aperta non contribuisce. Minimo 00:00.
 
@@ -141,16 +161,26 @@
      - 00:00 senza dati o con giustificativo a giornata intera.
 
  R8  Ore mancanti
-     - Orario dovuto del giorno - Totale ore di lavoro, minimo 00:00.
+     - Dovuto giornaliero + Straordinari da svolgere - Totale ore di
+       lavoro, minimo 00:00.
 
- R9  Straordinari
-     - (Totale ore + Assenze 9-12) - 07:12, minimo 00:00: si considera
-       sempre coperta la fascia 9-12; soglia SEMPRE 07:12 (come IRIS),
-       anche se il dovuto del giorno è diverso.
+ R9  Saldo del giorno e straordinari
+     - Saldo del giorno = Totale ore di lavoro - Dovuto giornaliero, con
+       segno (= flessibilità di IRIS): rosso se negativo (debito), verde
+       se positivo.
+     - Straordinari = parte positiva del saldo (minimo 00:00); sabato,
+       domenica e festivi (dovuto 0) tutte le ore sono straordinari.
+     - Le assenze 9-12 non si sommano (prima della 2.0.0 si sommavano con
+       soglia fissa 07:12).
 
  R10 Orario di uscita previsto e uscita minima (06:00)
-     - computeExit(analisi, obiettivo, recupera): obiettivo = dovuto del
-       giorno (uscita prevista) oppure 06:00 (uscita minima).
+     - computeExit(analisi, obiettivo, recupera, minima): uscita prevista
+       con obiettivo = dovuto giornaliero + "Straordinari da svolgere";
+       uscita minima con obiettivo 06:00 e minima = vero.
+     - "Straordinari da svolgere" (campo nella sezione Giorno): vuoto =
+       00:00; vale per il giorno su cui è scritto finché la pagina resta
+       aperta (cambiare giorno non lo cancella); NON viene salvato e non
+       cambia saldo né straordinari.
      - L'uscita minima usa SEMPRE il totale reale (recupera = vero): le
        assenze 9-12 non si considerano coperte, perché il minimo di 06:00
        vale sulle ore effettive più i giustificativi presenti (come IRIS e
@@ -163,13 +193,15 @@
        timbratura; se è un'USCITA si ipotizza il rientro immediato (e le
        assenze 9-12 si ricalcolano con presenza da quell'ora).
      - Partenza dentro la pausa già attivata -> spostata a fine pausa.
-     - Pausa non ancora fatta -> si aggiungono sempre 30 minuti, tranne
-       con obiettivo 06:00 (continuato).
-     - Singola coppia E -> U con obiettivo 06:00: uscita + tempo da
+     - Pausa non ancora fatta -> si aggiungono sempre 30 minuti all'uscita
+       prevista (anche con dovuto 06:00), mai all'uscita minima
+       (continuato).
+     - Uscita minima con singola coppia E -> U: uscita + tempo da
        recuperare, senza pausa.
-     - Visualizzazione: orario; "dovuto raggiunto" / "06:00 raggiunte" se
-       il tempo da recuperare è <= 0; "-" in rosso se non calcolabile
-       (dovuto 0, nessun dato).
+     - Visualizzazione: orario; "dovuto raggiunto" (o "obiettivo
+       raggiunto" con straordinari da svolgere) / "06:00 raggiunte" se il
+       tempo da recuperare è <= 0; "-" in rosso se non calcolabile
+       (obiettivo 0, nessun dato).
      - Esempio: E09:00 U10:00 E11:00 U12:00 E13:00, dovuto 07:12
        -> Totale 02:00, Assenze 9-12 01:00, Ore mancanti 05:12
        -> senza spunta 13:00 + 05:12 - 01:00 = 17:12; con spunta 18:12.
@@ -188,12 +220,18 @@
  R13 Giorni e calendario
      - Sezione "Giorno" in alto: data, ◀ ▶ tra i giorni disponibili, "Oggi",
        etichette (Importato da IRIS, IRIS modificato, manuale, festivo, oggi),
-       orario dovuto del giorno, "Ripristina importazione".
+       dovuto giornaliero con "Imposta orario settimanale", "Straordinari
+       da svolgere", eventuale riquadro di differenza con IRIS (R2),
+       "Ripristina importazione".
+     - Riepilogo: Totale ore di lavoro, Saldo del giorno, Straordinari,
+       Assenze fascia 9-12, Ore mancanti, Orario di uscita previsto,
+       Uscita minima (06:00).
      - Calendario mensile: cliccabili solo i giorni disponibili (importati,
        con dati, oggi); festivi/non lavorativi su fondo grigio; puntino
        blu = IRIS intatto, arancione = modificato o manuale, rosso = avvisi;
-       codice in piccolo per le giornate intere (LA, FERIE...).
-     - Ogni giorno ricorda le proprie correzioni, il dovuto e la spunta.
+       codice in piccolo per le giornate intere (LA, FERIE...); sotto il
+       nome del mese il saldo del mese (R29).
+     - Ogni giorno ricorda le proprie correzioni e la spunta.
      - Dopo un'importazione si apre oggi se compreso, altrimenti l'ultimo
        giorno importato non futuro.
 
@@ -201,8 +239,9 @@
      - Inserimento sul giorno visualizzato; il verso proposto si alterna.
      - "rimuovi" elimina subito la voce (anche se IRIS: per riaverla
        "Ripristina importazione").
-     - "Elimina tutto" (con conferma) cancella tutti i giorni e i dati
-       importati, torna a oggi con dovuto 07:12.
+     - "Elimina tutto" (con conferma) cancella tutti i giorni, i dati
+       importati e gli straordinari da svolgere e torna a oggi; gli orari
+       settimanali restano (si eliminano dalla loro finestra).
      - "Ripristina importazione" (con conferma) riporta SOLO il giorno
        visualizzato ai dati IRIS, eliminando correzioni, voci manuali e
        spunte "richiesta inviata".
@@ -221,13 +260,16 @@
                      sono comunque automatiche); suffisso -3 = servizio;
                      U ed E nello stesso minuto restano entrambe
          giustificativi: 0900-0913:PB (intervallo), 0025:PB (durata),
-                     GG:LA (giornata intera)
+                     GG:LA (giornata intera); i codici possono contenere
+                     cifre (es. GG:MD100)
          totali a fine riga (ore sempre a 2 cifre, anche su una riga a
                      sé): "07.14 00.02" o attaccati "07.1400.02" =
                      H lav. e flessibilità; un solo numero negativo =
                      solo flessibilità (giorno vuoto); un solo positivo =
                      H lav. con flessibilità 0
          note: "Giorno vuoto", "TIMBRATURE NON IN SEQUENZA"
+         totali del mese: "Ore dovute: 165.36" e "Ore rese: 173.55" (anche
+                     col valore sulla riga successiva) -> irisMonths (R29)
          il contenuto di un giorno può continuare sulle righe successive
          fino ai suoi totali; la riga dei totali del mese (solo numeri,
          almeno 3 valori, es. "146.3205.09 -02.37"), intestazioni ripetute
@@ -252,9 +294,11 @@
             | come copertura; giustifica |
             | le assenze 9-12 (viaggio)  |
      FERIE  | copre tempo (+), min 02:00 | intervallo, durata, giornata
-     LA     | giornata intera = 07:12    | giornata (regole: R28)
+     LA     | giornata intera = dovuto   | giornata (regole: R28)
      RCOMS  | copre tempo (+)            | intervallo, durata, giornata
      MVISM  | copre tempo (+)            | intervallo, durata, giornata
+     MD100  | malattia retribuita al     | giornata (dominante: R28)
+            | 100%, giornata = dovuto    |
      - Codici diversi importati da IRIS: trattati come copertura di tempo,
        con avviso.
      - "+ Giustificativo": finestra con tipo, forma (solo quelle ammesse),
@@ -266,13 +310,16 @@
      - La parte di un giustificativo a intervallo DENTRO 09:00-12:00 conta
        sempre per intero (anche se genera straordinari).
      - La parte FUORI dalla fascia e le durate contano solo fino a portare
-       il totale a 07:12: l'eccedenza non conta ed è segnalata.
+       il totale al dovuto giornaliero (07:12 se non diverso; 0 il sabato e
+       la domenica): l'eccedenza non conta ed è segnalata.
      - Esempio: lavoro 09-11 e 14-19, MVISM 11-13 -> MVISM conta 11-12,
        12-13 eccedente; totale 08:00, straordinari 00:48.
 
  R18 Avvisi (sotto il riepilogo; puntino rosso nel calendario)
      - Timbrature sbilanciate.
      - Codice non gestito; FERIE sotto le 02:00; giustificativo eccedente.
+     - Dovuto giornaliero positivo ma inferiore a 06:00 (da IRIS o
+       dall'orario settimanale).
      - Giornate intere (R28): timbrature non conteggiate, istituti non
        ammessi o non necessari, più giornate intere.
      - Trasferte (R23): servizio non coperto da TRASA; timbratura normale
@@ -289,26 +336,46 @@
        default): salva a ogni modifica e ripristina all'apertura; togliendo
        la spunta i dati salvati vengono cancellati.
      - "Salva su file" (JSON) e "Carica da file" (sostituisce, con conferma;
-       versioni e conversione: R27).
+       versioni e conversione: R27). Nome proposto (saveFileName):
+       orario-chiaro-AAAAMMGG-HHMMSS.json, ora locale; dove salvarlo e i
+       doppioni li gestisce il browser.
+     - Sotto la casella e sotto "Salva su file" una riga di aiuto: il primo
+       salva solo in questo browser e non è una copia di sicurezza; il
+       secondo crea una copia da conservare o da aprire altrove.
      - "Cancella dati salvati" svuota il browser (la pagina aperta resta).
-     - Si salvano solo giorni, orari, giustificativi, dovuti, spunte e
-       riferimenti IRIS: nessun dato personale.
+     - Si salvano solo giorni, orari, giustificativi, spunte, riferimenti
+       IRIS, orari settimanali (campo "weekly") e totali IRIS dei mesi
+       (campo "irisMonths"): nessun dato personale.
+       Gli straordinari da svolgere non si salvano.
 
- R20 Strumenti · esempio filtrato (sezione richiudibile in fondo)
-     - Serve se IRIS cambia formato: crea dal contenuto copiato una versione
-       senza dati personali da incollare nella chat con un'AI.
-     - Filtro a whitelist (irisFilterText): restano date, orari, numeri di
-       1-2 cifre, anni, singole lettere, parole e codici del cartellino
-       (IRIS_WORDS), forme E0809 / 0900-0913:PB / 0025:PB / GG:LA / 0NL, e
-       punteggiatura. Il resto diventa "▪": nomi, matricola, e-mail, codici
-       misti lettere/cifre. Limite: un dato personale in forma di data
-       passa il filtro, l'utente controlla l'anteprima.
-     - Pulsante "Crea esempio dagli appunti" o Ctrl+V nel riquadro
-       tratteggiato; "Copia per Claude" sostituisce gli appunti.
+ R29 Saldo del mese (calendario, sotto il nome del mese)
+     - "Debito -HH:MM" (rosso) o "Straordinari +HH:MM" (verde): somma dei
+       saldi del giorno (R9) del mese visualizzato (monthBalance).
+     - Giorni passati: con dati, il loro saldo; senza timbrature né
+       giustificativi, o mai importati né inseriti, debito pari al dovuto
+       (anche un festivo non ancora importato). Dovuto 0 senza ore: nulla.
+     - Oggi: conta solo se il dovuto è raggiunto e non ci sono errori,
+       altrimenti è incompleto ed escluso. Giorni futuri esclusi.
+     - Giorni errati, esclusi (isErrorDay): timbrature sbilanciate, entrata
+       senza uscita in un giorno passato, "timbrature non in sequenza" di
+       IRIS. I giorni con "sotto le 06:00" o assenze 9-12 contano.
+     - Note sotto il saldo, se servono: "N giorni da sistemare esclusi",
+       "di cui N giorni senza dati". Tooltip "Calcolato fino al ...".
+     - Confronto con IRIS solo per i mesi interamente passati: IRIS = "Ore
+       rese" - "Ore dovute" del PDF (irisMonths); "IRIS: +HH:MM ✓" se
+       coincide, "≠" se diverso.
 
- R28 Giornate intere (GG:LA, GG:FERIE, GG:RCOMS, GG:MVISM)
-     - Totale sempre 07:12, una sola volta anche con più giornate intere
-       (avviso). Assenze 9-12 = 0, straordinari = 0.
+ R28 Giornate intere (GG:LA, GG:FERIE, GG:RCOMS, GG:MVISM, GG:MD100)
+     - MD100 (malattia retribuita al 100%) è DOMINANTE: la giornata vale
+       il dovuto giornaliero e timbrature, giustificativi e fascia 9-12 sono ignorati
+       (es. si entra, ci si sente male e si va in malattia). Nessun avviso
+       di errore, solo una nota informativa; inserimento sempre ammesso,
+       anche con altre voci (non con un'altra giornata intera già presente,
+       salvo che MD100 sostituisca come dominante).
+     - Totale = dovuto giornaliero (R2), non 07:12 fisso: con una giornata
+       da 06:00 servono 06:00 di ferie e un LA vale 06:00. Una sola volta
+       anche con più giornate intere (avviso). Saldo 0, assenze 9-12 = 0,
+       straordinari = 0.
      - Lavoro agile (LA):
          giustificativi a intervallo dentro 09:00-12:00 (PB, RCOMS, MVISM,
            FERIE...) coprono solo la reperibilità: effetto +00:00
@@ -330,19 +397,26 @@
        normali (R16, R17).
 
  R27 Versioni e conversione dei salvataggi
-     - APP_VERSION (es. "1.1.0") = versione dell'applicazione: è mostrata
+     - APP_VERSION (es. "2.0.0") = versione dell'applicazione: è mostrata
        accanto al titolo "Orario chiaro", nel titolo della scheda del
-       browser ("Orario chiaro 1.1.0") e in fondo alla pagina, e deve
-       coincidere con il file VERSION (prova automatica). DATA_FORMAT = formato dei dati salvati.
+       browser ("Orario chiaro 2.0.0") e in fondo alla pagina, e deve
+       coincidere con il file VERSION (prova automatica). DATA_FORMAT =
+       formato dei dati salvati.
      - Il salvataggio (file e browser) contiene app, appVersion, version (=
-       formato), savedAt, currentKey, nextId, days. I salvataggi della 1.0.0
-       non hanno appVersion: sono indicati come "1.0.0 o precedente".
+       formato), savedAt, currentKey, nextId, weekly, irisMonths, days.
+     - Dalla versione 2.0.0 si riparte da zero (formato 2): i salvataggi
+       delle versioni 1.x (formato inferiore a MIN_DATA_FORMAT) sono
+       rifiutati con "salvataggio di una versione precedente non
+       compatibile: eliminalo e reimporta da IRIS". Le chiavi del browser
+       delle versioni 1.x ("ravda-timbrature-...") vengono cancellate
+       all'apertura; le nuove sono "orario-chiaro-dati" e
+       "orario-chiaro-salvataggio-automatico".
      - Caricamento (migrateSave): formato uguale -> caricato; formato più
-       vecchio -> convertito con i convertitori DATA_MIGRATIONS in sequenza
-       (n -> n+1) e messaggio "dati convertiti dal formato X al formato Y
-       (salvati con la versione …)"; formato più nuovo -> rifiutato con
-       "creato con la versione …: aggiorna la pagina". normalizeDays
-       completa i campi mancanti.
+       vecchio ma non inferiore a MIN_DATA_FORMAT -> convertito con i
+       convertitori DATA_MIGRATIONS in sequenza (n -> n+1) e messaggio
+       "dati convertiti dal formato X al formato Y"; formato più nuovo ->
+       rifiutato con "creato con la versione ...: aggiorna la pagina".
+       normalizeDays completa i campi mancanti.
      - Salvataggio automatico convertito: prima di riscriverlo nel nuovo
        formato si conserva l'originale nella chiave
        "<chiave>-riserva-formato-<n>". Se non è caricabile, il salvataggio
@@ -457,7 +531,11 @@
        testo non riconosciuto -> 2; cartellino interattivo -> 1; lettura
        bloccata dal browser -> 4, unico messaggio che cita Ctrl+V); "done"
        (spunte verdi su tutti per 1,5 secondi) e poi "collapsed": una riga
-       "✓ Importati N giorni, dal … al …" con "Importa di nuovo".
+       "✓ Importati N giorni, dal … al …" con "Nuova importazione".
+     - Con dati IRIS già presenti il riquadro aperto mostra la nota "I mesi
+       già importati restano; i giorni presenti nel nuovo PDF vengono
+       aggiornati senza perdere le tue correzioni." e "Annulla", che torna
+       alla riga ridotta senza cambiare nulla (refreshImportBox).
      - All'apertura, o dopo "Carica da file", se ci sono dati IRIS il
        riquadro parte ridotto ("✓ Dati IRIS: N giorni, dal … al …"),
        altrimenti parte in "ready". "Elimina tutto" lo riporta a "ready".
@@ -473,17 +551,20 @@
  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
  4. STRUTTURA DEL CODICE
  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
- Versioni: APP_VERSION, DATA_FORMAT, DATA_MIGRATIONS (R27).
+ Versioni: APP_VERSION, DATA_FORMAT, MIN_DATA_FORMAT, DATA_MIGRATIONS,
+ OLD_STORAGE_PREFIX (R27).
  Costanti (minuti): DEFAULT_DUE 432 (07:12), MIN_DAY 360 (06:00),
  LUNCH_START 720, LUNCH_END 899, LUNCH_LEN 30, MANDATORY_WINDOW_START 540,
  MANDATORY_WINDOW_END 720. JUST_TYPES: tipi di giustificativo (R16).
 
  Stato: days{}, currentKey, nextId, lastInsertedDirection, editingId,
- editingJustId, calMonth. Ogni modifica chiama changed() =
+ editingJustId, calMonth, weeklySchedules[] (salvato), extraWork{} (non
+ salvato), irisMonths{} (totali IRIS dei mesi, salvato). Ogni modifica chiama changed() =
  recalculate() + saveIfEnabled().
 
- recalculate(): analyzeDay(giorno) -> intestazione giorno, dovuto, render
- (tabella), riepilogo (missingMinutes, overtimeMinutes, computeExit x2),
+ recalculate(): analyzeDay(giorno) -> intestazione giorno, dovuto e
+ differenza con IRIS (dueMismatch), render (tabella), riepilogo (saldo
+ a.balance, missingMinutes, overtimeMinutes, computeExit x2),
  confronto IRIS, avvisi (dayWarnings), renderCalendar.
  analyzeDay() è l'UNICO punto di calcolo: tabella, riepilogo, calendario e
  avvisi usano il suo risultato. Nuovi calcoli vanno aggiunti lì.
@@ -504,7 +585,8 @@
    setAllConflictChoices, applyConflictChoices, cancelConflictImport;
    ID conflictDialog, conflictTitle, conflictList, conflictAllMine,
    conflictAllIris, conflictCancel, conflictApply.
- - Calcolo: compareStamps, pairStamps, isSixHourException, lunchInterval, analyzeDay,
+ - Calcolo: compareStamps, pairStamps, lunchInterval, analyzeDay (due, dueSrc,
+   extra, balance),
    missingMinutes, overtimeMinutes, computeExit, dayWarnings, dayStatus.
  - Import: parseIrisPdfText, htmlToText, loadSnapshot,
    applyImport, importFromText, importReadClipboard, restoreImport,
@@ -512,38 +594,44 @@
    listener "paste" su document.
  - Salvataggio: serializeState, migrateSave, normalizeDays, loadState,
    versionNote, saveErrorText, SaveFormatError, autosaveEnabled, saveIfEnabled,
-   toggleAutosave, exportFile, importFile, clearSaved.
- - Input: normalizeTimeInput, setupTimeInput, onDueInput, onDueBlur, resetDue.
+   toggleAutosave, saveFileName, exportFile, importFile, clearSaved.
+ - Dovuto (R2): weekdayIndex, addDaysKey, mondayOf, weeklyAt, weeklyDueAt,
+   dueInfo, dueMismatch; finestra: weeklyInputs, updateWeeklyTotal,
+   renderWeeklyList, openWeekly, closeWeekly, confirmWeekly, deleteWeekly.
+ - Input: normalizeTimeInput, setupTimeInput, onExtraInput, onExtraBlur.
  - Timbrature: addStamp, removeStamp, openEdit, confirmEdit, closeEdit,
    clearAll, updateAddButton, hasDuplicateStamp, selectedStampDirection.
- - Giornate intere (R28): LA_FORBIDDEN, fullDayInfo, fullDayRule.
+ - Giornate intere (R28): LA_FORBIDDEN, fullDayInfo (dominant), fullDayRule;
+   JUST_TYPES[..].dominant (MD100).
  - Giustificativi: openJust, refreshJustKinds, confirmJust, closeJust,
    removeJust, justTimeText.
+ - Saldo del mese (R29): isErrorDay, monthBalance, renderMonthBalance;
+   ID calBalance, calBalanceValue, calBalanceIris, calBalanceNotes.
  - Vista: render, originCell, actionsCell, renderCalendar, moveCalendar,
    selectDay, stepDay, setExitBox.
- - Strumenti: irisFilterText, irisFilterHtml, irisFilterPlain,
-   irisImageLabel, irisBrowserName, toolsProcess, toolsReadClipboard,
-   toolsCopy, toolsClear.
  - Calcolatrice: calcItems[], formatSignedMinutes, calcAdd, calcRemove,
    calcClearAll, renderCalc, updateCalcButtons.
 
- ID principali: dayTitle, dayBadges, prevDay, nextDay, todayBtn, dailyDue,
- resetDue, dueHint, restoreImport, calPrevMonth, calNextMonth,
+ ID principali: dayTitle, dayBadges, prevDay, nextDay, todayBtn, dueValue,
+ dueHint, weeklyBtn, extraWork, dueMismatch, dueMismatchText, adaptWeekly,
+ weeklyDialog/weeklyDue0..4/weeklyFrom/weeklyTotal/weeklyError/weeklyList/
+ cancelWeekly/confirmWeekly, restoreImport, calPrevMonth, calNextMonth,
  calMonthLabel, calGrid, stampTime, stampDirE/U, addStamp, addJust,
  clearAll, recoverDebt, message, importRead, importMessage, importExpanded,
- importCollapsed, importSummary, importAgain, step1..step4, stepErr1..4,
+ importCollapsed, importSummary, importNew, importMergeRow, importCancel,
+ step1..step4, stepErr1..4,
  tableDayLabel,
- stampBody, totalWork, irisCompare, debtWindow (Assenze 9-12), debt (Ore
- mancanti), overtime, predictedExit, predictedMinExit, dayWarnings,
+ stampBody, totalWork, irisCompare, dayBalance, debtWindow (Assenze 9-12),
+ debt (Ore mancanti), overtime, predictedExit, predictedMinExit, dayWarnings,
  autosave, saveFile, loadFileBtn, loadFile, clearSaved, storageMessage,
  editDialog/editForm/editTime/editDirE/U, justDialog/justForm/justCode/
  justKind_interval|duration|day/justStart/justEnd/justDuration/justError,
- calcTime/calcPlus/calcMinus/calcClear/calcResult/calcBody,
- toolsRead/toolsPasteZone/toolsCopy/toolsClear/toolsPreview/toolsMessage.
+ calcTime/calcPlus/calcMinus/calcClear/calcResult/calcBody.
 
  Classi CSS: row-error (rosso), row-lunch (giallo), row-just, origin-iris
  (barra blu), badge (codice giustificativo), dot-iris/mod/err (calendario),
- summary-value.na / .reached, cmp-ok/diff/info, w-warn / w-info.
+ summary-value.na / .reached, cmp-ok/diff/info, w-warn / w-info,
+ bal-neg / bal-pos (saldo), due-error, due-mismatch.
 
  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
  5. COMPORTAMENTI NOTI E LIMITI
@@ -556,8 +644,12 @@
  - Richieste IRIS non ancora approvate non compaiono nel PDF: vanno
    inserite a mano come giustificativi.
  - L'uscita prevista di IRIS (cartellino web) può differire: da indagare.
- - Ordine RECPB / regola R17: la soglia 07:12 della parte eccedente si
-   calcola dopo aver sottratto i RECPB.
+ - Ordine RECPB / regola R17: la soglia (dovuto giornaliero) della parte
+   eccedente si calcola dopo aver sottratto i RECPB.
+ - Un festivo infrasettimanale non ancora importato ha il dovuto
+   dell'orario settimanale finché non si importa il mese da IRIS.
+ - Saldo del mese (R29): un mese mai importato né compilato risulta in
+   debito pieno per tutti i giorni lavorativi passati.
  - Dopo l'inserimento il focus va sul pulsante "Inserisci" (disabilitato).
  - Uso da telefono: non ottimizzato (rimandato).
 
@@ -582,7 +674,7 @@
      => 02:30 | 00:40 | 04:42 | 00:00 | 16:42 / 17:22
      ; riga E12:20 gialla "(-00:20 pausa)"
  T2  E09:40 U12:10 E12:20 U17:22
-     => 07:12 | 00:40 | 00:00 | 00:40 | raggiunto / raggiunto
+     => 07:12 | 00:40 | 00:00 | 00:00 | raggiunto / raggiunto
  T3  E08:00 U12:00 E12:15                  => 04:00 | 00:00 | 03:12 | 00:00 | 15:42 / 15:42
  T4  E08:00 U12:00 E12:15 U13:30           => 05:00 | 00:00 | 02:12 | 00:00 | 15:42 / 15:42
  T5  U08:00 E08:30 U10:00 E10:30           => 01:30 | 00:30 | 05:42 | 00:00 | 16:12 / 16:42
@@ -590,18 +682,20 @@
  T6  E08:00 U10:00 E10:30 U15:00           => 06:30 | 00:30 | 00:42 | 00:00 | 15:42 / 16:12
  T7  E07:30 U11:00                         => 03:30 | 01:00 | 03:42 | 00:00 | 15:12 / 15:12
  T8  E08:00 U14:30                         => 06:30 | 00:00 | 00:42 | 00:00 | 15:42 / 15:42
- T9  dovuto 06:00, E08:00 U14:00           => 06:00 | 00:00 | 00:00 | 00:00 | raggiunto
+ T9  dovuto 06:00 (orario settimanale), E08:00 U14:00
+                                           => 06:00 | 00:00 | 00:00 | 00:00 | raggiunto
  T10 E08:00 U09:00 E09:30                  => 01:00 | 00:30 | 06:12 | 00:00 | 15:42 / 16:12
  T11 E07:50 E08:30 U10:00                  => 01:30 | 02:00 | 05:42 | 00:00 | 16:12 / 16:12
      ; riga E07:50 rossa
  T12 E09:00 U10:00 E11:00 U12:00 E13:00    => 02:00 | 01:00 | 05:12 | 00:00 | 17:12 / 18:12
  T13 E09:40                                => 00:00 | 00:40 | 07:12 | 00:00 | 16:42 / 17:22
  T14 E08:00                                => 00:00 | 00:00 | 07:12 | 00:00 | 15:42 / 15:42
- T15 dovuto 06:00, E08:00                  => uscita 14:00 (continuato)
+ T15 dovuto 06:00, E08:00                  => prevista 14:30 (con pausa),
+                                              minima 14:00 (continuato)
  T16 E08:00 U12:00                         => 04:00 | 00:00 | 03:12 | 00:00 | 15:42
- T19 dovuto 06:00, E08:00 U12:00           => uscita 14:00
+ T19 dovuto 06:00, E08:00 U12:00           => prevista 14:30, minima 14:00
  T20 E08:00 U10:00 E10:30 U12:00           => 03:30 | 00:30 | 03:42 | 00:00 | 15:42 / 16:12
- T21 E09:00 U10:00 E11:00 U12:00 E13:00 U18:12 => 07:12 | 01:00 | 00:00 | 01:00
+ T21 E09:00 U10:00 E11:00 U12:00 E13:00 U18:12 => 07:12 | 01:00 | 00:00 | 00:00
  T23 E09:00 U09:15 E09:15 U12:00 (stesso minuto) => 03:00 | 00:00 | 04:12 | 00:00
      ; U09:15 prima di E09:15; una seconda E09:15 è rifiutata
  Uscita minima (06:00), indipendente dalla spunta: T14 E08:00 -> 14:00;
@@ -611,6 +705,34 @@
  I9  ve 04/12 E1019 U1240 E1507 U1807 -> prevista 18:39, minima 18:46:
      avviso "Uscita minima (18:46) dopo l'uscita prevista (18:39)...";
      con la spunta prevista 19:58 e nessun avviso.
+
+ Dovuto giornaliero, saldo e straordinari da svolgere:
+ D1  E08:00 U14:00 => saldo -01:12 (rosso), straordinari 00:00
+ D2  E08:00 + straordinari da svolgere 01:00 => prevista 16:42, ore
+     mancanti 08:12, saldo -07:12, minima 14:00; non salvato
+ D3  sabato E09:00 U13:00 => dovuto 0, saldo +04:00, straordinari 04:00
+ D4  sabato PB 14:00-15:00 => totale 00:00 (R17, dovuto 0)
+ D5  orario settimanale dal 07/12/2026 08:00 x4 e 04:48 venerdì: gi 10/12
+     08:00, ve 11/12 04:48 con errore, gi 03/12 07:12, sa 12/12 00:00
+ D6  importazione dei 3 mesi e orario 08:00 dal 03/08/2026 -> riquadro di
+     differenza; "Adegua" propone 07:12 x5 dal 03/08/2026; confermando
+     sparisce. Il festivo 08/12 (dovuto IRIS 0) non è una differenza.
+ D7  per tutti i 49 giorni importati con dati il saldo coincide con la
+     flessibilità di IRIS.
+
+ Saldo del mese (oggi 10/12/2026):
+ M1  importazione dei 3 mesi (Firefox e Acrobat): luglio "Straordinari
+     +08:19" e agosto "+02:32", entrambi "IRIS ✓" (Ore rese - Ore
+     dovute); dicembre "Debito -01:34" fino al 09/12 (oggi escluso),
+     senza confronto.
+ M2  nessun dato: dicembre "Debito -50:24", "di cui 7 giorni senza dati";
+     oggi E08:00 non conta, con U16:00 (+00:48) -> "-49:36"; una
+     timbratura sbilanciata il 02/12 -> "-42:24", "1 giorno da sistemare
+     escluso · di cui 6 giorni senza dati".
+ M3  "Ore dovute:" e "Ore rese:" col valore sulla riga successiva.
+
+ D8  dovuto 06:00 (orario settimanale) + FERIE giornata intera -> totale
+     06:00, saldo 00:00; stesso con LA e con MD100.
 
  Giustificativi (manuali):
  G1  E09:00 U11:00 E14:00 U19:00 + MVISM 11:00-13:00
@@ -628,8 +750,12 @@
  I3  gi 09/07 E0914 U1244 E1442 U1633 0900-0914:PB 0025:PB -> 06:00
  I4  ve 03/07 0900-1500:RCOMS 0112:RCOMS -> 07:12 (pausa coperta)
  I5  ma 04/08 E0848 U1448 -> 06:00 (continuato, dovuto IRIS 07:12)
- I6  GG:LA / GG:FERIE / GG:RCOMS -> 07:12
+ I6  GG:LA / GG:FERIE / GG:RCOMS -> 07:12 (= dovuto IRIS)
  I7  gi 10/12 con "TIMBRATURE NON IN SEQUENZA" -> "IRIS: non conteggiato"
+
+ Salvataggio:
+ S1  "Salva su file" il 10/12/2026 alle 17:45:00
+     => orario-chiaro-20261210-174500.json
 
  Calcolatrice orari:
  C1  00:10 (Invio) poi 00:15 (-)           => -00:05
@@ -703,6 +829,38 @@
                conferma, RECPB e trasferte vietati; FERIE, RCOMS e MVISM a
                giornata intera non ammettono altri istituti; timbrature non
                conteggiate.
+ - 2026-12-16  M10 (versione 1.3.0): codice MD100 (malattia retribuita al
+               100%), giornata intera dominante; riconoscimento dei codici
+               con cifre (prima "MD100" era letto come "MD").
+ - 2026-12-16  M11: nome del file di salvataggio con data e ora
+               (orario-chiaro-AAAAMMGG-HHMMSS.json, ora locale) per evitare
+               sovrapposizioni; righe di aiuto sotto "Salva automaticamente
+               in questo browser" e "Salva su file".
+ - 2026-12-16  M12: riquadro di importazione: "Importa di nuovo" diventa
+               "Nuova importazione"; con dati già presenti, nota
+               sull'unione dei mesi e pulsante "Annulla" (R22).
+ - 2026-12-16  M13 (versione 2.0.0): nuovo formato dei dati 2, senza
+               conversione dalle versioni 1.x: i vecchi salvataggi sono
+               rifiutati e i dati 1.x nel browser cancellati; nuove chiavi
+               del browser "orario-chiaro-..." (R27).
+ - 2026-12-16  M14: dovuto giornaliero da IRIS, orario settimanale (con
+               storia, "Valido dal", confronto con IRIS e "Adegua") o
+               07:12; sabato e domenica 0. "Straordinari da svolgere" (non
+               salvato) al posto del dovuto modificabile, per uscita
+               prevista e ore mancanti. Nuovo "Saldo del giorno" (=
+               flessibilità IRIS); straordinari = saldo positivo (tolta la
+               vecchia R9 con soglia 07:12 e assenze 9-12). Tolta
+               l'eccezione 6 ore sulla pausa. R17 con tetto al dovuto
+               giornaliero. Errore per dovuto positivo sotto le 06:00.
+ - 2026-12-16  M15: saldo del mese nel calendario (R29), con giorni errati
+               esclusi, giorni senza dati come debito, oggi solo se
+               completo, confronto con "Ore rese - Ore dovute" di IRIS per
+               i mesi passati; totali del mese letti dal PDF e salvati.
+ - 2026-12-16  M16: tolta dalla pagina la sezione "Strumenti · esempio
+               filtrato del cartellino" (ex R20) e il relativo filtro: gli
+               esempi per lo sviluppo si anonimizzano a mano.
+ - 2026-12-16  M17: le giornate intere (FERIE, LA, RCOMS, MVISM, MD100)
+               valgono il dovuto giornaliero invece di 07:12 fisso (R28).
 ================================================================================
 -->
 <html lang="it">
@@ -866,7 +1024,7 @@
 
   .summary {
     display: grid;
-    grid-template-columns: repeat(3, minmax(150px, 1fr));
+    grid-template-columns: repeat(4, minmax(150px, 1fr));
     gap: 12px;
   }
   .summary-item {
@@ -909,17 +1067,6 @@
     border-radius: 3px;
     padding: 2px 5px;
     background: #fafbfc;
-  }
-  .iris-preview {
-    margin: 12px 0 0;
-    max-height: 420px;
-    overflow: auto;
-    padding: 12px;
-    border: 1px solid #d8dce2;
-    border-radius: 6px;
-    background: #fafbfc;
-    font: .82rem/1.4 Consolas, "Courier New", monospace;
-    white-space: pre;
   }
 
   /* ===== Importa da IRIS: percorso guidato ===== */
@@ -964,6 +1111,10 @@
   .import-notes {
     display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
     gap: 10px; margin-top: 8px; font-size: .8rem; color: #5f6670;
+  }
+  .import-merge {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap; margin-top: 8px; font-size: .85rem; color: #3d4450;
   }
   .import-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   .import-ok { color: #176b2f; font-weight: 600; }
@@ -1067,8 +1218,32 @@
   .day-badge-man { background: #fff0dc; color: #8a4b00; }
   .day-badge-fest { background: #f3f4f6; color: #6d737b; }
   .day-badge-today { background: #e6f4ea; color: #176b2f; }
-  .due-row { display: flex; gap: 8px; align-items: center; }
+  .due-fields { display: flex; gap: 22px; flex-wrap: wrap; align-items: flex-start; }
+  .due-field { max-width: 22rem; }
+  #weeklyBtn { white-space: nowrap; }
+  .field-label { font-weight: 600; font-size: .9rem; }
+  .due-row { display: flex; gap: 10px; align-items: center; }
+  .due-value { font-size: 1.15rem; font-weight: 700; min-width: 3.2em; }
+  .due-value.due-error { color: #a40000; }
+  .due-mismatch {
+    display: flex; gap: 10px; align-items: center; flex-wrap: wrap; max-width: 34rem;
+    background: #fff4d6; border: 1px solid #e3c46a; border-radius: 8px;
+    padding: 8px 10px; font-size: .85rem; color: #5c4600;
+  }
+  .bal-neg { color: #a40000; }
+  .bal-pos { color: #176b2f; }
+  .weekly-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+  .weekly-grid .time-input { width: 100%; }
+  .weekly-list { margin: 12px 0 0; padding: 0; list-style: none; font-size: .85rem; }
+  .weekly-list li {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 5px 8px; border-top: 1px solid #e2e5e8;
+  }
+  .weekly-list li.current { font-weight: 600; }
   .field-hint { font-size: .8rem; color: #5f6670; }
+  #storage .controls { align-items: flex-start; }
+  .save-field { max-width: 22rem; }
+  .save-field > button { align-self: flex-start; }
 
   .calendar { min-width: 290px; }
   .cal-nav {
@@ -1095,6 +1270,9 @@
     position: absolute; bottom: 2px; left: 0; right: 0;
     font-size: .55rem; line-height: 1; font-weight: 700;
   }
+  .cal-balance { text-align: center; margin: 0 0 8px; font-size: .9rem; }
+  .cal-balance-value { font-weight: 700; margin-right: 6px; }
+  .cal-balance-notes { font-size: .78rem; color: #5f6670; }
   .cal-legend {
     display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px;
     font-size: .75rem; color: #5f6670;
@@ -1141,13 +1319,6 @@
   }
   .radio-group label.disabled { opacity: .4; cursor: not-allowed; }
   #restoreImport { margin-top: 4px; }
-  .paste-zone {
-    border: 2px dashed #aeb5bf; border-radius: 6px; padding: 8px 12px;
-    color: #6d737b; min-width: 200px; font-size: .9rem; cursor: text;
-  }
-  .paste-zone:focus { outline: 2px solid #b9d4ff; }
-  details summary { cursor: pointer; font-weight: 600; }
-  details[open] summary { margin-bottom: 10px; }
 
   @media (max-width: 900px) {
     .summary { grid-template-columns: repeat(3, 1fr); }
@@ -1177,14 +1348,25 @@
         </div>
         <div id="dayBadges" class="day-badges"></div>
 
-        <div class="field due-field">
-          <label for="dailyDue">Orario dovuto del giorno</label>
-          <div class="due-row">
-            <input id="dailyDue" class="time-input" type="text" inputmode="numeric"
-                   maxlength="5" autocomplete="off" value="07:12" aria-label="Orario dovuto del giorno">
-            <button id="resetDue" type="button" hidden>Ripristina</button>
+        <div class="due-fields">
+          <div class="field due-field">
+            <span class="field-label">Dovuto giornaliero</span>
+            <div class="due-row">
+              <span id="dueValue" class="due-value">07:12</span>
+              <button id="weeklyBtn" type="button">Imposta orario settimanale</button>
+            </div>
+            <span id="dueHint" class="field-hint"></span>
           </div>
-          <span id="dueHint" class="field-hint"></span>
+          <div class="field due-field">
+            <label for="extraWork">Straordinari da svolgere</label>
+            <input id="extraWork" class="time-input" type="text" inputmode="numeric"
+                   maxlength="5" autocomplete="off" placeholder="00:00" aria-label="Straordinari da svolgere">
+            <span class="field-hint">Solo per calcolare l'uscita: non viene salvato.</span>
+          </div>
+        </div>
+        <div id="dueMismatch" class="due-mismatch" hidden>
+          <span id="dueMismatchText"></span>
+          <button id="adaptWeekly" type="button">Adegua orario settimanale</button>
         </div>
 
         <button id="restoreImport" type="button" class="danger" hidden>Ripristina importazione</button>
@@ -1195,6 +1377,11 @@
           <button id="calPrevMonth" type="button" aria-label="Mese precedente">‹</button>
           <span id="calMonthLabel"></span>
           <button id="calNextMonth" type="button" aria-label="Mese successivo">›</button>
+        </div>
+        <div id="calBalance" class="cal-balance">
+          <span id="calBalanceValue" class="cal-balance-value"></span>
+          <span id="calBalanceIris"></span>
+          <div id="calBalanceNotes" class="cal-balance-notes"></div>
         </div>
         <div id="calGrid" class="cal-grid"></div>
         <div class="cal-legend">
@@ -1242,7 +1429,7 @@
 
     <div id="importCollapsed" class="import-line" hidden>
       <span id="importSummary" class="import-ok"></span>
-      <button id="importAgain" type="button">Importa di nuovo</button>
+      <button id="importNew" type="button">Nuova importazione</button>
       <button id="quadBtn" type="button" class="quad-btn">Quadratura cartellino</button>
     </div>
 
@@ -1281,6 +1468,10 @@
         </div>
       </div>
       <div id="importMessage" class="message" aria-live="polite"></div>
+      <div id="importMergeRow" class="import-merge" hidden>
+        <span>↻ I mesi già importati restano; i giorni presenti nel nuovo PDF vengono aggiornati senza perdere le tue correzioni.</span>
+        <button id="importCancel" type="button">Annulla</button>
+      </div>
       <div class="import-notes">
         <span>🔒 Il testo copiato viene letto e scartato subito: restano solo date, timbrature, giustificativi e totali.</span>
         <span>ℹ La prima volta il browser chiede il permesso di leggere gli appunti; in Firefox compare un piccolo pulsante "Incolla": cliccalo.</span>
@@ -1324,16 +1515,20 @@
         <span id="irisCompare" class="summary-sub"></span>
       </div>
       <div class="summary-item">
+        <span class="summary-label">Saldo del giorno</span>
+        <span id="dayBalance" class="summary-value">00:00</span>
+      </div>
+      <div class="summary-item">
+        <span class="summary-label">Straordinari</span>
+        <span id="overtime" class="summary-value">00:00</span>
+      </div>
+      <div class="summary-item">
         <span class="summary-label">Assenze fascia 9-12</span>
         <span id="debtWindow" class="summary-value">00:00</span>
       </div>
       <div class="summary-item">
         <span class="summary-label">Ore mancanti</span>
         <span id="debt" class="summary-value">00:00</span>
-      </div>
-      <div class="summary-item">
-        <span class="summary-label">Straordinari</span>
-        <span id="overtime" class="summary-value">00:00</span>
       </div>
       <div class="summary-item">
         <span class="summary-label">Orario di uscita previsto</span>
@@ -1355,11 +1550,17 @@
       nessun dato personale. I dati restano su questo computer.
     </p>
     <div class="controls">
-      <label class="check" for="autosave">
-        <input id="autosave" type="checkbox">
-        Salva automaticamente in questo browser
-      </label>
-      <button id="saveFile" type="button">Salva su file</button>
+      <div class="field save-field">
+        <label class="check" for="autosave">
+          <input id="autosave" type="checkbox">
+          Salva automaticamente in questo browser
+        </label>
+        <span id="autosaveHelp" class="field-hint">Salva a ogni modifica solo in questo browser e su questo computer. Non è una copia di sicurezza: si perde se cancelli i dati del browser o apri la pagina da un altro indirizzo.</span>
+      </div>
+      <div class="field save-field">
+        <button id="saveFile" type="button">Salva su file</button>
+        <span id="saveFileHelp" class="field-hint">Scarica una copia da conservare o da aprire su un altro computer con "Carica da file".</span>
+      </div>
       <button id="loadFileBtn" type="button">Carica da file</button>
       <input id="loadFile" type="file" accept=".json,application/json" hidden>
       <button id="clearSaved" class="danger" type="button">Cancella dati salvati</button>
@@ -1400,27 +1601,6 @@
         </tbody>
       </table>
     </div>
-  </section>
-
-  <!-- Strumenti per l'assistenza: esempio filtrato (R20) -->
-  <section id="tools">
-    <details>
-      <summary>Strumenti · esempio filtrato del cartellino (solo se IRIS cambia formato)</summary>
-      <p class="hint">
-        Crea una versione del contenuto copiato <strong>senza dati personali</strong>
-        (restano date, orari, codici e parole del cartellino) da incollare nella chat con Claude.
-        Usa il pulsante, oppure clicca nel riquadro tratteggiato e premi <kbd>Ctrl</kbd>+<kbd>V</kbd>.
-      </p>
-      <div class="controls">
-        <button id="toolsRead" type="button">Crea esempio dagli appunti</button>
-        <div id="toolsPasteZone" class="paste-zone" contenteditable="true" spellcheck="false"
-             aria-label="Incolla qui per creare l'esempio filtrato">Incolla qui (Ctrl+V)</div>
-        <button id="toolsCopy" type="button" disabled>Copia per Claude</button>
-        <button id="toolsClear" type="button" disabled>Cancella anteprima</button>
-      </div>
-      <div id="toolsMessage" class="message" aria-live="polite"></div>
-      <pre id="toolsPreview" class="iris-preview" hidden></pre>
-    </details>
   </section>
 
   <footer class="app-footer">Orario chiaro <span id="appVersion"></span></footer>
@@ -1487,6 +1667,37 @@
   </div>
 </dialog>
 
+<dialog id="weeklyDialog">
+  <form method="dialog" id="weeklyForm">
+    <div class="dialog-body">
+      <h2>Orario settimanale</h2>
+      <p class="hint" style="margin-bottom:0;">Dovuto dal lunedì al venerdì; sabato e domenica non sono lavorativi.
+        Vale dalla data indicata fino al cambio successivo. Nei giorni importati vale il dovuto di IRIS.</p>
+      <div class="weekly-grid">
+        <div class="field"><label for="weeklyDue0">Lun</label><input id="weeklyDue0" class="time-input" type="text" inputmode="numeric" maxlength="5" autocomplete="off"></div>
+        <div class="field"><label for="weeklyDue1">Mar</label><input id="weeklyDue1" class="time-input" type="text" inputmode="numeric" maxlength="5" autocomplete="off"></div>
+        <div class="field"><label for="weeklyDue2">Mer</label><input id="weeklyDue2" class="time-input" type="text" inputmode="numeric" maxlength="5" autocomplete="off"></div>
+        <div class="field"><label for="weeklyDue3">Gio</label><input id="weeklyDue3" class="time-input" type="text" inputmode="numeric" maxlength="5" autocomplete="off"></div>
+        <div class="field"><label for="weeklyDue4">Ven</label><input id="weeklyDue4" class="time-input" type="text" inputmode="numeric" maxlength="5" autocomplete="off"></div>
+      </div>
+      <div class="controls" style="margin-top:12px; align-items:flex-end;">
+        <div class="field">
+          <label for="weeklyFrom">Valido dal</label>
+          <input id="weeklyFrom" type="date">
+        </div>
+        <span class="field-hint">Totale settimana: <strong id="weeklyTotal">36:00</strong></span>
+      </div>
+      <div id="weeklyError" class="modal-error" aria-live="polite"></div>
+      <div class="field-hint">Orari impostati</div>
+      <ul id="weeklyList" class="weekly-list"></ul>
+      <div class="dialog-actions">
+        <button id="cancelWeekly" type="button">Annulla</button>
+        <button id="confirmWeekly" class="primary" type="button">Salva</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="justDialog">
   <form method="dialog" id="justForm">
     <div class="dialog-body">
@@ -1503,6 +1714,7 @@
           <option value="LA">LA — Lavoro agile</option>
           <option value="RCOMS">RCOMS — Recupero compensativo</option>
           <option value="MVISM">MVISM — Visita medica</option>
+          <option value="MD100">MD100 — Malattia retribuita al 100%</option>
         </select>
         <span id="justHint" class="field-hint"></span>
       </div>
@@ -1550,7 +1762,7 @@
 /*  COSTANTI                                                           */
 /* ================================================================== */
 
-const DEFAULT_DUE = 7 * 60 + 12;          /* 07:12 dovuto standard e soglia straordinari */
+const DEFAULT_DUE = 7 * 60 + 12;          /* 07:12 dovuto predefinito */
 const MIN_DAY = 6 * 60;                   /* 06:00 minimo giornaliero / continuato */
 const LUNCH_START = 12 * 60;              /* 12:00 */
 const LUNCH_END = 14 * 60 + 59;           /* 14:59 */
@@ -1565,11 +1777,15 @@ const DAY_END = 24 * 60;
  * da aumentare SOLO se cambia la struttura, aggiungendo un convertitore in
  * DATA_MIGRATIONS. Il campo "version" del salvataggio è il formato.
  */
-const APP_VERSION = "1.2.0";
-const DATA_FORMAT = 1;
+const APP_VERSION = "2.0.0";
+const DATA_FORMAT = 2;
+/* Dalla 2.0.0 si riparte da zero: i formati precedenti non sono convertiti (R27). */
+const MIN_DATA_FORMAT = 2;
 
-const STORAGE_KEY = "ravda-timbrature-dati-v1";
-const STORAGE_FLAG = "ravda-timbrature-salvataggio-automatico";
+const STORAGE_KEY = "orario-chiaro-dati";
+const STORAGE_FLAG = "orario-chiaro-salvataggio-automatico";
+/* Chiavi delle versioni 1.x, incompatibili: cancellate all'apertura (R27). */
+const OLD_STORAGE_PREFIX = "ravda-timbrature-";
 
 /*
  * Tipi di giustificativo (R16).
@@ -1588,7 +1804,8 @@ const JUST_TYPES = {
   FERIE: { label: "Ferie",                       effect: "cover",    kinds: ["interval", "duration", "day"], color: "#2e7d32", min: 120 },
   LA:    { label: "Lavoro agile",                effect: "cover",    kinds: ["day"],                         color: "#3949ab" },
   RCOMS: { label: "Recupero compensativo",       effect: "cover",    kinds: ["interval", "duration", "day"], color: "#6d4c41" },
-  MVISM: { label: "Visita medica",               effect: "cover",    kinds: ["interval", "duration", "day"], color: "#c2185b" }
+  MVISM: { label: "Visita medica",               effect: "cover",    kinds: ["interval", "duration", "day"], color: "#c2185b" },
+  MD100: { label: "Malattia retribuita al 100%", effect: "cover",    kinds: ["day"],                         color: "#37474f", dominant: true }
 };
 
 function justType(code) {
@@ -1610,7 +1827,7 @@ const MONTH_NAMES = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno
 /*
  * days: chiave "AAAA-MM-GG" -> giornata:
  * {
- *   key, due (minuti), dueManual (bool), recover (bool, checkbox),
+ *   key, recover (bool, checkbox),
  *   stamps: [{ id, time, direction "E"|"U", auto, service, iris, conflict }],
  *   justs:  [{ id, code, kind, start, end, minutes, auto, iris }],
  *   iris: null | { snapshot: { stamps, justs }, due, hlav, flex, festivo, notes }
@@ -1627,6 +1844,12 @@ let lastInsertedDirection = "E";
 let editingId = null;
 let editingJustId = null;
 let calMonth = null;   /* { y, m } mese visualizzato nel calendario */
+/* Orari settimanali (R2): [{ from: "AAAA-MM-GG", due: [lun, mar, mer, gio, ven] }], salvati. */
+let weeklySchedules = [];
+/* Straordinari da svolgere per giorno (R10): NON salvati. */
+let extraWork = {};
+/* Totali IRIS dei mesi importati (R29): { "AAAA-MM": { due, done } }, salvati. */
+let irisMonths = {};
 
 const $ = id => document.getElementById(id);
 
@@ -1735,7 +1958,7 @@ function overlapIv(list, start, end) {
 /* ================================================================== */
 
 function newDay(key) {
-  return { key, due: DEFAULT_DUE, dueManual: false, recover: false, stamps: [], justs: [], iris: null, sent: {} };
+  return { key, recover: false, stamps: [], justs: [], iris: null, sent: {} };
 }
 
 function getDay(key = currentKey) {
@@ -1748,12 +1971,12 @@ function dayHasContent(day) {
 }
 
 /*
- * Una giornata importata è "modificata" se timbrature, giustificativi o
- * orario dovuto differiscono da quanto importato da IRIS.
+ * Una giornata importata è "modificata" se timbrature o giustificativi
+ * differiscono da quanto importato da IRIS.
  */
 function isDayModified(day) {
   if (!day.iris) return false;
-  return localOps(day).length > 0 || day.due !== day.iris.due;
+  return localOps(day).length > 0;
 }
 
 /* ================================================================== */
@@ -1883,7 +2106,6 @@ function applyReconcile(day, info, plan) {
   day.stamps = plan.stamps;
   day.justs = plan.justs;
   day.iris = info;
-  if (!day.dueManual) day.due = info.due;
   pruneSent(day);
 }
 
@@ -1903,7 +2125,6 @@ function keepLocalVersion(day, info) {
   day.stamps = rebase("S", day.stamps);
   day.justs = rebase("J", day.justs);
   day.iris = info;
-  if (!day.dueManual) day.due = info.due;
   pruneSent(day);
 }
 
@@ -1916,7 +2137,7 @@ function pruneSent(day) {
 
 /* Giorni selezionabili: importati, con dati, oggi e quello corrente. */
 function availableKeys() {
-  const set = new Set(Object.keys(days).filter(k => days[k].iris || dayHasContent(days[k]) || days[k].dueManual));
+  const set = new Set(Object.keys(days).filter(k => days[k].iris || dayHasContent(days[k])));
   set.add(todayKey());
   set.add(currentKey);
   return [...set].sort();
@@ -1964,20 +2185,12 @@ function pairStamps(ordered) {
   return { pairs, unmatchedExits, unmatchedEntries, openEntry: entry };
 }
 
-function isSixHourException(ordered, due) {
-  if (due !== MIN_DAY) return false;
-  if (ordered.length !== 2) return false;
-  if (ordered[0].direction !== "E" || ordered[1].direction !== "U") return false;
-  return ordered[1].time - ordered[0].time === MIN_DAY;
-}
-
 /*
  * Pausa pranzo (R4): si attiva alla fine del primo periodo coperto
  * (lavoro, trasferta o giustificativo a intervallo) che termina tra
  * 12:00 e 14:59 e dura 30 minuti da lì.
  */
-function lunchInterval(ordered, blocks, due) {
-  if (isSixHourException(ordered, due)) return null;
+function lunchInterval(blocks) {
   const end = blocks.map(b => b[1]).find(t => t >= LUNCH_START && t <= LUNCH_END);
   return end === undefined ? null : { start: end, end: end + LUNCH_LEN };
 }
@@ -1987,7 +2200,9 @@ function lunchInterval(ordered, blocks, due) {
  * tabella, riepilogo, calendario e avvisi.
  */
 function analyzeDay(day) {
-  const due = day.due;
+  const dueSrc = dueInfo(day);
+  const due = dueSrc.due;
+  const extra = extraWork[day.key] || 0;
   const ordered = [...day.stamps].sort(compareStamps);
   const { pairs, unmatchedExits, unmatchedEntries, openEntry } = pairStamps(ordered);
 
@@ -2015,7 +2230,7 @@ function analyzeDay(day) {
   const coverOnly = coveredSoFar;
 
   const blocks = unionIv([...workIv, ...coverOnly]);
-  const lunch = lunchInterval(ordered, blocks, due);
+  const lunch = lunchInterval(blocks);
   const lunchOverlap = list => lunch ? overlapIv(list, lunch.start, lunch.end) : 0;
 
   /* Ore lavorate nette (timbrature + trasferte, pausa sottratta). */
@@ -2043,16 +2258,17 @@ function analyzeDay(day) {
     outsideList.push({ j, inside, outside });
   }
 
-  const ggTotal = ggJusts.length * DEFAULT_DUE;
+  /* Giornata intera (R28): vale il dovuto giornaliero, una sola volta. */
+  const ggTotal = ggJusts.length ? due : 0;
   const subTotal = subJusts.reduce((s, j) =>
     s + (j.kind === "interval" ? j.end - j.start : (j.minutes || 0)), 0);
 
   /*
    * Regola anti-straordinario (R17): la parte fuori 9-12 dei giustificativi
-   * e le durate contano solo fino a raggiungere 07:12.
+   * e le durate contano solo fino a raggiungere il dovuto giornaliero.
    */
   const base = workedNet + insideTotal + ggTotal - subTotal;
-  let room = Math.max(0, DEFAULT_DUE - base);
+  let room = Math.max(0, due - base);
   let allocated = 0;
   for (const o of outsideList) {
     const use = Math.min(o.outside, room);
@@ -2067,7 +2283,7 @@ function analyzeDay(day) {
     allocated += use;
     effects.set(j.id, { minutes: use, excess: mins - use });
   }
-  for (const j of ggJusts) effects.set(j.id, { minutes: DEFAULT_DUE, excess: 0 });
+  for (const j of ggJusts) effects.set(j.id, { minutes: due, excess: 0 });
   for (const j of subJusts) {
     effects.set(j.id, { minutes: -(j.kind === "interval" ? j.end - j.start : (j.minutes || 0)), excess: 0 });
   }
@@ -2076,17 +2292,18 @@ function analyzeDay(day) {
   let total = Math.max(0, base + allocated);
 
   /*
-   * Giornata intera (R28): totale sempre 07:12; timbrature e altri
+   * Giornata intera (R28): totale = dovuto giornaliero; timbrature e altri
    * giustificativi non contano (nel lavoro agile quelli nella fascia 9-12
    * coprono solo la reperibilità).
    */
   if (ggJusts.length) {
-    total = DEFAULT_DUE;
+    total = due;
     const info = fullDayInfo(justs);
     for (const j of justs) {
       if (j.kind === "day") {
-        effects.set(j.id, j === ggJusts[0] ? { minutes: DEFAULT_DUE, excess: 0 }
-          : { minutes: 0, excess: 0, note: "giornata già coperta" });
+        const main = info.dominant || ggJusts[0];
+        effects.set(j.id, j === main ? { minutes: due, excess: 0 }
+          : { minutes: 0, excess: 0, note: info.dominant ? "coperto da " + info.dominant.code : "giornata già coperta" });
       } else {
         effects.set(j.id, { minutes: 0, excess: 0, note: fullDayRule(info, j).note });
       }
@@ -2122,7 +2339,7 @@ function analyzeDay(day) {
   const windowAbs = windowAbsWith(openEntry ? openEntry.time : null);
 
   return {
-    day, due, ordered, pairs, intervals, unmatchedExits, unmatchedEntries, openEntry,
+    day, due, dueSrc, extra, balance: total - due, ordered, pairs, intervals, unmatchedExits, unmatchedEntries, openEntry,
     openDeduction, lunch, workIv, coverOnly, justs, ggJusts, effects, total,
     windowAbs, windowAbsWith, hasContent
   };
@@ -2137,8 +2354,10 @@ const LA_FORBIDDEN = ["RECPB", "TRASA", "TOREV"];
 /* Giornate intere presenti in un elenco di giustificativi. */
 function fullDayInfo(justs) {
   const gg = justs.filter(j => j.kind === "day");
+  const dominant = gg.find(j => justType(j.code).dominant) || null;
   return {
     gg,
+    dominant,
     la: gg.some(j => j.code === "LA"),
     other: gg.some(j => j.code !== "LA"),
     codes: gg.map(j => j.code).join(", ")
@@ -2156,6 +2375,8 @@ function fullDayInfo(justs) {
  */
 function fullDayRule(info, j) {
   if (!info.gg.length || j.kind === "day") return null;
+  /* Giornata dominante (MD100): tutto il resto è ignorato, senza avvisi. */
+  if (info.dominant) return { status: "ok", note: "coperto da " + info.dominant.code };
   if (info.other) {
     return { status: "block", note: "non ammesso",
       reason: "una giornata intera di " + info.codes + " non ammette altri istituti nello stesso giorno" };
@@ -2175,22 +2396,23 @@ function fullDayRule(info, j) {
   return { status: "ok", note: "copre la reperibilità 9-12" };
 }
 
-/* Ore mancanti al dovuto del giorno (R8). */
+/* Ore mancanti (R8): dovuto + straordinari da svolgere - totale. */
 function missingMinutes(a) {
-  return Math.max(0, a.due - a.total);
+  return Math.max(0, a.due + a.extra - a.total);
 }
 
-/* Straordinari (R9): eccedenza oltre 07:12 con la fascia 9-12 considerata coperta. */
+/* Straordinari (R9): parte positiva del saldo del giorno (totale - dovuto). */
 function overtimeMinutes(a) {
-  return Math.max(0, a.total + a.windowAbs - DEFAULT_DUE);
+  return Math.max(0, a.balance);
 }
 
 /*
  * Orario di uscita per raggiungere "target" minuti (R10):
- * target = dovuto del giorno (uscita prevista) oppure 06:00 (uscita minima).
+ * uscita prevista: target = dovuto + straordinari da svolgere;
+ * uscita minima: target = 06:00 e minimum = vero (continuato).
  * Restituisce { state: "time", value } | { state: "reached" } | { state: "na" }.
  */
-function computeExit(a, target, recover) {
+function computeExit(a, target, recover, minimum = false) {
   if (target <= 0) return { state: "na" };
 
   const ordered = a.ordered;
@@ -2208,8 +2430,8 @@ function computeExit(a, target, recover) {
 
   let start = last.time;
 
-  /* Singola coppia con obiettivo 06:00: continuato, nessuna pausa. */
-  if (singlePair && target === MIN_DAY) {
+  /* Uscita minima con una sola coppia: continuato, nessuna pausa. */
+  if (singlePair && minimum) {
     return { state: "time", value: (start + remaining) % DAY_END };
   }
 
@@ -2218,8 +2440,8 @@ function computeExit(a, target, recover) {
 
   let predicted = start + remaining;
 
-  /* Pausa non ancora fatta: sempre 30 minuti, tranne obiettivo 06:00. */
-  if (!lunch && target !== MIN_DAY) predicted += LUNCH_LEN;
+  /* Pausa non ancora fatta: sempre 30 minuti, tranne l'uscita minima. */
+  if (!lunch && !minimum) predicted += LUNCH_LEN;
 
   return { state: "time", value: predicted % DAY_END };
 }
@@ -2289,12 +2511,19 @@ function dayWarnings(a) {
   });
 
   /* Giornate intere (R28) */
-  if (a.ggJusts.length) {
+  if (a.ggJusts.length && fullDayInfo(a.justs).dominant) {
+    /* Malattia (MD100) domina: timbrature e altri istituti ignorati, solo informazione. */
+    const info = fullDayInfo(a.justs);
+    if (hasStamps || a.justs.length > 1) {
+      list.push({ level: "info", text: "Giornata coperta da " + info.dominant.code + " (" +
+        justType(info.dominant.code).label.toLowerCase() + "): timbrature e altri giustificativi sono ignorati." });
+    }
+  } else if (a.ggJusts.length) {
     const info = fullDayInfo(a.justs);
     const label = info.la && !info.other ? "lavoro agile (LA)" : info.codes;
     if (a.ggJusts.length > 1) {
       list.push({ level: "warn", quad: true, text: "Più giornate intere nello stesso giorno (" + info.codes +
-        "): conteggiate una sola volta, 07:12." });
+        "): conteggiate una sola volta, " + formatMinutes(a.due) + "." });
     }
     if (hasStamps) {
       list.push({ level: "warn", quad: true, text: "Timbrature in una giornata di " + label +
@@ -2308,7 +2537,13 @@ function dayWarnings(a) {
     }
   }
 
-  if (isPast && a.hasContent && !a.ggJusts.length && day.due > 0) {
+  /* Dovuto positivo ma sotto le 06:00 (R2). */
+  if (a.due > 0 && a.due < MIN_DAY) {
+    list.push({ level: "warn", text: "Dovuto giornaliero di " + formatMinutes(a.due) + " inferiore a 06:00 (" +
+      (a.dueSrc.source === "iris" ? "da IRIS" : "orario settimanale") + "): verifica il valore." });
+  }
+
+  if (isPast && a.hasContent && !a.ggJusts.length && a.due > 0) {
     if (a.total < MIN_DAY) {
       list.push({ level: "warn", text: "Sotto le 06:00: per arrivarci serve un giustificativo di " +
         formatMinutes(MIN_DAY - a.total) + "." });
@@ -2323,8 +2558,8 @@ function dayWarnings(a) {
    * prevista considera coperte da permesso le assenze 9-12 e la minima no.
    */
   if (!day.recover && a.windowAbs > 0) {
-    const prev = computeExit(a, day.due, false);
-    const min = computeExit(a, MIN_DAY, true);
+    const prev = computeExit(a, a.due + a.extra, false);
+    const min = computeExit(a, MIN_DAY, true, true);
     if (min.state === "time" &&
         (prev.state === "reached" || (prev.state === "time" && min.value > prev.value))) {
       list.push({ level: "warn", text: "Uscita minima (" + formatMinutes(min.value) + ") dopo l'uscita prevista (" +
@@ -2390,6 +2625,10 @@ function parseIrisPdfText(text) {
   const rawDays = [];
   const months = [];
   let month = null, year = null, cur = null;
+  /* Totali del mese (R29): "Ore dovute: 165.36", "Ore rese: 173.55". */
+  const monthTotals = {};
+  let pendingTotal = null;
+  const totalKey = () => year + "-" + pad2(month);
 
   for (const line of lines) {
     const mh = line.match(/RILEVAZIONE\s+DEL\s+MESE\s+DI\s+([A-Za-zÀ-ÿ]+)\s+(\d{4})/i);
@@ -2402,13 +2641,25 @@ function parseIrisPdfText(text) {
     }
     if (!month) continue;
 
+    const mt = line.match(/^Ore\s+(dovute|rese)\s*:?\s*(\d+\.\d{2})?\s*$/i);
+    if (mt) {
+      const field = mt[1].toLowerCase() === "dovute" ? "due" : "done";
+      if (mt[2]) (monthTotals[totalKey()] = monthTotals[totalKey()] || {})[field] = dottedToMin(mt[2]);
+      else pendingTotal = field;     /* valore sulla riga successiva */
+      cur = null;
+      continue;
+    }
+    if (pendingTotal) {
+      if (/^\d+\.\d{2}$/.test(line)) (monthTotals[totalKey()] = monthTotals[totalKey()] || {})[pendingTotal] = dottedToMin(line);
+      pendingTotal = null;
+    }
+
     const md = line.match(dayRe);
     if (md) {
       cur = { y: year, m: month, d: Number(md[3]), festivo: !!md[2], parts: [md[4]], done: hasNumbers(md[4]) };
       rawDays.push(cur);
       continue;
     }
-    if (/^Ore dovute/i.test(line)) { cur = null; continue; }
     if (cur && !cur.done) {
       if (isMonthTotal(line)) { cur = null; continue; }
       cur.parts.push(line);
@@ -2426,15 +2677,15 @@ function parseIrisPdfText(text) {
     const justs = [];
     const stamps = [];
 
-    s = s.replace(/GG:([A-Z]+)/g, (_, code) => {
+    s = s.replace(/GG:([A-Z][A-Z0-9]*)/g, (_, code) => {
       justs.push({ code, kind: "day", start: null, end: null, minutes: DEFAULT_DUE });
       return " ";
     });
-    s = s.replace(/(\d{4})-(\d{4}):([A-Z]+)/g, (_, a, b, code) => {
+    s = s.replace(/(\d{4})-(\d{4}):([A-Z][A-Z0-9]*)/g, (_, a, b, code) => {
       justs.push({ code, kind: "interval", start: hhmmToMin(a), end: hhmmToMin(b), minutes: null });
       return " ";
     });
-    s = s.replace(/(\d{4}):([A-Z]+)/g, (_, a, code) => {
+    s = s.replace(/(\d{4}):([A-Z][A-Z0-9]*)/g, (_, a, code) => {
       justs.push({ code, kind: "duration", start: null, end: null, minutes: hhmmToMin(a) });
       return " ";
     });
@@ -2468,7 +2719,7 @@ function parseIrisPdfText(text) {
     });
   }
 
-  return { days: out, months };
+  return { days: out, months, monthTotals };
 }
 
 /* Testo semplice da HTML (solo se negli appunti non c'è testo). */
@@ -2507,8 +2758,6 @@ function loadSnapshot(day, info) {
   day.iris = info;
   day.stamps = cloneSnapshotStamps(info.snapshot.stamps);
   day.justs = cloneSnapshotJusts(info.snapshot.justs);
-  day.due = info.due;
-  day.dueManual = false;
   day.sent = {};
 }
 
@@ -2531,12 +2780,16 @@ function planImport(parsed) {
     const existing = days[pd.key];
     return { key: pd.key, info, plan: existing ? planReconcile(existing, info) : null };
   });
-  return { entries, conflicts: entries.filter(e => e.plan && e.plan.conflict).map(e => e.key) };
+  return { entries, monthTotals: parsed.monthTotals || {},
+    conflicts: entries.filter(e => e.plan && e.plan.conflict).map(e => e.key) };
 }
 
 function commitImport(planned, choices = {}) {
   const accepted = [];
   const kept = [];
+  for (const [ym, t] of Object.entries(planned.monthTotals || {})) {
+    if (Number.isInteger(t.due) && Number.isInteger(t.done)) irisMonths[ym] = { due: t.due, done: t.done };
+  }
   for (const e of planned.entries) {
     let day = days[e.key];
     if (!day) {
@@ -2558,7 +2811,7 @@ function commitImport(planned, choices = {}) {
  * "ready"     -> quattro passaggi, il 4 evidenziato;
  * "error"     -> passaggio da cui ripartire in rosso con l'indicazione;
  * "done"      -> tutti i passaggi con la spunta verde, poi "collapsed";
- * "collapsed" -> una sola riga con l'esito e "Importa di nuovo".
+ * "collapsed" -> una sola riga con l'esito e "Nuova importazione".
  */
 let importCollapseTimer = null;
 
@@ -2567,6 +2820,8 @@ function setImportState(state, opts = {}) {
   const expanded = state !== "collapsed";
   $("importExpanded").hidden = !expanded;
   $("importCollapsed").hidden = expanded;
+  /* Nota sull'unione e "Annulla" solo se ci sono già dati IRIS (R22). */
+  $("importMergeRow").hidden = !(expanded && state !== "done" && irisDataSummary());
   for (let i = 1; i <= 4; i++) {
     const st = $("step" + i);
     st.classList.remove("current", "done", "error");
@@ -2696,7 +2951,7 @@ async function importReadClipboard() {
 /* Ctrl+V sulla pagina (fuori dai campi e dalla zona strumenti). */
 document.addEventListener("paste", e => {
   const t = e.target;
-  if (t && t.closest && t.closest("input, textarea, [contenteditable='true'], dialog, #toolsPasteZone")) return;
+  if (t && t.closest && t.closest("input, textarea, [contenteditable='true'], dialog")) return;
   if (!e.clipboardData) return;
   e.preventDefault();
   const plain = e.clipboardData.getData("text/plain");
@@ -2764,7 +3019,6 @@ function openConflictDialog(planned) {
     const irisDay = newDay(key);
     irisDay.stamps = cloneSnapshotStamps(entry.info.snapshot.stamps);
     irisDay.justs = cloneSnapshotJusts(entry.info.snapshot.justs);
-    irisDay.due = entry.info.due;
 
     const mine = versionItems(day.stamps, day.justs);
     const theirs = versionItems(irisDay.stamps, irisDay.justs);
@@ -3051,21 +3305,22 @@ function restoreImport() {
 
 function serializeState() {
   return JSON.stringify({ app: "Orario chiaro", appVersion: APP_VERSION, version: DATA_FORMAT,
-    savedAt: new Date().toISOString(), currentKey, nextId, days });
+    savedAt: new Date().toISOString(), currentKey, nextId, weekly: weeklySchedules, irisMonths, days });
 }
 
 /*
  * Convertitori di formato (R27): DATA_MIGRATIONS[n] porta un salvataggio
  * dal formato n al formato n + 1 e restituisce l'oggetto convertito.
- * Esempio per un futuro formato 2:
- *   1: obj => { ...conversione...; obj.version = 2; return obj; }
+ * Esempio per un futuro formato 3:
+ *   2: obj => { ...conversione...; obj.version = 3; return obj; }
+ * I formati inferiori a MIN_DATA_FORMAT (versioni 1.x) sono rifiutati.
  */
 const DATA_MIGRATIONS = {};
 
 class SaveFormatError extends Error {
   constructor(kind, detail) {
     super(kind);
-    this.kind = kind;       /* "invalid" | "newer" | "migration" */
+    this.kind = kind;       /* "invalid" | "old" | "newer" | "migration" */
     this.detail = detail || {};
   }
 }
@@ -3081,6 +3336,7 @@ function migrateSave(obj) {
   const fromFormat = obj.version;
   const appVersion = typeof obj.appVersion === "string" ? obj.appVersion : null;
   if (fromFormat > DATA_FORMAT) throw new SaveFormatError("newer", { appVersion, fromFormat });
+  if (fromFormat < MIN_DATA_FORMAT) throw new SaveFormatError("old", { appVersion, fromFormat });
   let cur = obj;
   while (cur.version < DATA_FORMAT) {
     const step = DATA_MIGRATIONS[cur.version];
@@ -3097,8 +3353,8 @@ function normalizeDays(list) {
     d.stamps = Array.isArray(d.stamps) ? d.stamps : [];
     d.justs = Array.isArray(d.justs) ? d.justs : [];
     d.sent = d.sent && typeof d.sent === "object" ? d.sent : {};
-    if (typeof d.due !== "number") d.due = DEFAULT_DUE;
-    d.dueManual = !!d.dueManual;
+    delete d.due;
+    delete d.dueManual;
     d.recover = !!d.recover;
     if (d.iris === undefined) d.iris = null;
   }
@@ -3109,6 +3365,18 @@ function normalizeDays(list) {
 function loadState(raw) {
   const { obj, fromFormat, appVersion } = migrateSave(raw);
   days = normalizeDays(obj.days);
+  weeklySchedules = (Array.isArray(obj.weekly) ? obj.weekly : [])
+    .filter(w => w && /^\d{4}-\d{2}-\d{2}$/.test(w.from) && Array.isArray(w.due) && w.due.length === 5 &&
+      w.due.every(v => Number.isInteger(v) && v >= 0 && v < DAY_END))
+    .map(w => ({ from: w.from, due: [...w.due] }))
+    .sort((x, y) => x.from.localeCompare(y.from));
+  extraWork = {};
+  irisMonths = {};
+  if (obj.irisMonths && typeof obj.irisMonths === "object") {
+    for (const [ym, t] of Object.entries(obj.irisMonths)) {
+      if (/^\d{4}-\d{2}$/.test(ym) && t && Number.isInteger(t.due) && Number.isInteger(t.done)) irisMonths[ym] = { due: t.due, done: t.done };
+    }
+  }
   nextId = Math.max(Number(obj.nextId) || 1,
     ...Object.values(days).flatMap(d => [...d.stamps, ...d.justs].map(x => x.id + 1)), 1);
   currentKey = obj.currentKey || todayKey();
@@ -3124,6 +3392,9 @@ function versionNote(info) {
 }
 
 function saveErrorText(err) {
+  if (err instanceof SaveFormatError && err.kind === "old") {
+    return "è un salvataggio di una versione precedente non compatibile: eliminalo e reimporta da IRIS";
+  }
   if (err instanceof SaveFormatError && err.kind === "newer") {
     return "creato con " + (err.detail.appVersion ? "la versione " + err.detail.appVersion : "una versione più recente") +
       " di Orario chiaro (questa è la " + APP_VERSION + "): aggiorna la pagina e riprova";
@@ -3168,11 +3439,17 @@ function toggleAutosave() {
   }
 }
 
+/* Nome proposto per "Salva su file" (R19): ora locale, al secondo. */
+function saveFileName(d) {
+  return "orario-chiaro-" + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) +
+    "-" + pad2(d.getHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds()) + ".json";
+}
+
 function exportFile() {
   const blob = new Blob([serializeState()], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = "orario-chiaro-" + todayKey() + ".json";
+  a.download = saveFileName(new Date());
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
@@ -3266,7 +3543,8 @@ function setupTimeInput(input) {
   input.addEventListener("input", () => {
     normalizeTimeInput(input);
     if (input === $("stampTime")) updateAddButton();
-    if (input === $("dailyDue")) onDueInput();
+    if (input === $("extraWork")) onExtraInput();
+    if (input.id.startsWith("weeklyDue")) updateWeeklyTotal();
   });
 
   input.addEventListener("keydown", e => {
@@ -3284,7 +3562,7 @@ function setupTimeInput(input) {
 
   input.addEventListener("blur", () => {
     if (input === $("stampTime")) updateAddButton();
-    if (input === $("dailyDue")) onDueBlur();
+    if (input === $("extraWork")) onExtraBlur();
   });
 
   input.addEventListener("keydown", e => {
@@ -3292,7 +3570,7 @@ function setupTimeInput(input) {
       if (input === $("stampTime")) {
         e.preventDefault();
         if (!$("addStamp").disabled) addStamp();
-      } else if (input === $("dailyDue")) {
+      } else if (input === $("extraWork")) {
         e.preventDefault();
         input.blur();
       }
@@ -3305,33 +3583,248 @@ function setupTimeInput(input) {
 /*  ORARIO DOVUTO DEL GIORNO (R2)                                      */
 /* ================================================================== */
 
-function referenceDue(day) {
-  return day.iris ? day.iris.due : DEFAULT_DUE;
+/* Lunedì = 0 ... venerdì = 4; -1 per sabato e domenica. */
+function weekdayIndex(key) {
+  const wd = dateFromKey(key).getDay();
+  return wd >= 1 && wd <= 5 ? wd - 1 : -1;
 }
 
-function onDueInput() {
-  const raw = $("dailyDue").value;
-  const day = getDay();
-  let value = null;
-  if (raw === "") value = 0;
-  else value = parseTime(raw);
+function addDaysKey(key, n) {
+  const d = dateFromKey(key);
+  d.setDate(d.getDate() + n);
+  return keyFromYMD(d.getFullYear(), d.getMonth() + 1, d.getDate());
+}
+
+function mondayOf(key) {
+  const wd = dateFromKey(key).getDay();
+  return addDaysKey(key, wd === 0 ? -6 : 1 - wd);
+}
+
+/* Orario settimanale in vigore in una data (il più recente con from <= data). */
+function weeklyAt(key) {
+  let cur = null;
+  for (const w of weeklySchedules) if (w.from <= key && (!cur || w.from > cur.from)) cur = w;
+  return cur;
+}
+
+/* Dovuto da orario settimanale (o 07:12) per un giorno lavorativo. */
+function weeklyDueAt(key) {
+  const i = weekdayIndex(key);
+  if (i < 0) return 0;
+  const w = weeklyAt(key);
+  return w ? w.due[i] : DEFAULT_DUE;
+}
+
+/*
+ * Dovuto giornaliero (R2): IRIS se il giorno è importato, 0 il sabato e la
+ * domenica, altrimenti orario settimanale in vigore, altrimenti 07:12.
+ */
+function dueInfo(day) {
+  if (day.iris) return { due: day.iris.due, source: "iris" };
+  if (weekdayIndex(day.key) < 0) return { due: 0, source: "weekend" };
+  const w = weeklyAt(day.key);
+  if (w) return { due: w.due[weekdayIndex(day.key)], source: "weekly", from: w.from };
+  return { due: DEFAULT_DUE, source: "default" };
+}
+
+/*
+ * Confronto tra dovuto IRIS e orario settimanale (R2): giorni lavorativi
+ * importati con dovuto IRIS positivo e diverso. Restituisce null oppure
+ * { first, count, from, due } con la proposta di adeguamento: dal lunedì
+ * della prima settimana diversa, per ogni giorno il valore IRIS più
+ * frequente da lì in poi (o il valore attuale se mancano dati).
+ */
+function dueMismatch() {
+  const keys = Object.keys(days).filter(k => days[k].iris && days[k].iris.due > 0 && weekdayIndex(k) >= 0).sort();
+  const diffs = keys.filter(k => days[k].iris.due !== weeklyDueAt(k));
+  if (!diffs.length) return null;
+  const from = mondayOf(diffs[0]);
+  const due = [0, 1, 2, 3, 4].map(i => {
+    const counts = new Map();
+    for (const k of keys) {
+      if (k >= from && weekdayIndex(k) === i) counts.set(days[k].iris.due, (counts.get(days[k].iris.due) || 0) + 1);
+    }
+    let best = null, bestN = 0;
+    for (const [v, n] of counts) if (n > bestN) { best = v; bestN = n; }
+    return best !== null ? best : weeklyDueAt(addDaysKey(from, i));
+  });
+  return { first: diffs[0], count: diffs.length, from, due };
+}
+
+/*
+ * Giornata errata (R29): totale non affidabile. Timbrature sbilanciate,
+ * entrata senza uscita in un giorno passato, "timbrature non in sequenza"
+ * segnalate da IRIS.
+ */
+function isErrorDay(a) {
+  if (a.unmatchedExits.size || a.unmatchedEntries.size) return true;
+  if (a.openEntry && a.day.key < todayKey()) return true;
+  return !!(a.day.iris && a.day.iris.notes.some(n => /SEQUENZA/i.test(n)));
+}
+
+/*
+ * Saldo del mese (R29): somma dei saldi del giorno fino a oggi.
+ * - giorni passati con dati: il loro saldo; senza timbrature né
+ *   giustificativi, o mai visti: debito pari al dovuto (noData);
+ * - giorni errati: esclusi (excluded);
+ * - oggi: solo se il dovuto è raggiunto e senza errori; futuro escluso.
+ * Restituisce { balance, excluded, noData, until, complete, iris }.
+ */
+function monthBalance(y, m) {
+  const today = todayKey();
+  const n = new Date(y, m, 0).getDate();
+  let balance = 0, excluded = 0, noData = 0, until = null;
+  for (let d = 1; d <= n; d++) {
+    const key = keyFromYMD(y, m, d);
+    if (key > today) break;
+    const day = days[key] || newDay(key);
+    const a = analyzeDay(day);
+    if (key === today) {
+      if (a.hasContent && !isErrorDay(a) && a.balance >= 0) { balance += a.balance; until = key; }
+      continue;
+    }
+    if (isErrorDay(a)) { excluded++; continue; }
+    if (!a.hasContent && a.due > 0) noData++;
+    balance += a.balance;
+    until = key;
+  }
+  const lastKey = keyFromYMD(y, m, n);
+  const ym = y + "-" + pad2(m);
+  const t = irisMonths[ym];
+  return { balance, excluded, noData, until, complete: lastKey < today,
+    iris: t ? t.done - t.due : null };
+}
+
+function renderMonthBalance() {
+  const box = $("calBalance");
+  const mb = monthBalance(calMonth.y, calMonth.m);
+  const main = $("calBalanceValue");
+  main.className = "cal-balance-value";
+  if (!mb.until && !mb.excluded) {
+    main.textContent = "Saldo del mese: –";
+    $("calBalanceNotes").textContent = "";
+    $("calBalanceIris").textContent = "";
+    $("calBalanceIris").className = "";
+    box.title = "";
+    return;
+  }
+  if (mb.balance < 0) {
+    main.textContent = "Debito " + formatSignedMinutes(mb.balance);
+    main.classList.add("bal-neg");
+  } else if (mb.balance > 0) {
+    main.textContent = "Straordinari +" + formatSignedMinutes(mb.balance);
+    main.classList.add("bal-pos");
+  } else {
+    main.textContent = "Saldo del mese 00:00";
+  }
+  const notes = [];
+  if (mb.excluded) notes.push(mb.excluded + (mb.excluded === 1 ? " giorno da sistemare escluso" : " giorni da sistemare esclusi"));
+  if (mb.noData) notes.push("di cui " + mb.noData + (mb.noData === 1 ? " giorno senza dati" : " giorni senza dati"));
+  $("calBalanceNotes").textContent = notes.join(" · ");
+  const ir = $("calBalanceIris");
+  ir.textContent = "";
+  ir.className = "";
+  if (mb.complete && mb.iris !== null) {
+    const same = mb.iris === mb.balance;
+    ir.textContent = "IRIS: " + (mb.iris > 0 ? "+" : "") + formatSignedMinutes(mb.iris) + (same ? " ✓" : " ≠");
+    ir.className = same ? "cmp-ok" : "cmp-diff";
+  }
+  box.title = mb.until ? "Calcolato fino al " + formatDateShort(mb.until) : "";
+}
+
+/* Straordinari da svolgere (R10): solo in memoria, per il giorno visualizzato. */
+function onExtraInput() {
+  const raw = $("extraWork").value;
+  const value = raw === "" ? 0 : parseTime(raw);
   if (value === null) return;      /* digitazione incompleta: si attende */
-  day.due = value;
-  day.dueManual = value !== referenceDue(day);
-  changed();
+  if (value > 0) extraWork[currentKey] = value;
+  else delete extraWork[currentKey];
+  recalculate();
 }
 
-function onDueBlur() {
-  const day = getDay();
-  if (parseTime($("dailyDue").value) === null && $("dailyDue").value !== "") {
-    $("dailyDue").value = formatMinutes(day.due);
+function onExtraBlur() {
+  if ($("extraWork").value !== "" && parseTime($("extraWork").value) === null) {
+    const v = extraWork[currentKey];
+    $("extraWork").value = v ? formatMinutes(v) : "";
   }
 }
 
-function resetDue() {
-  const day = getDay();
-  day.due = referenceDue(day);
-  day.dueManual = false;
+/* ---------- Finestra "Orario settimanale" ---------- */
+function weeklyInputs() {
+  return [0, 1, 2, 3, 4].map(i => $("weeklyDue" + i));
+}
+
+function updateWeeklyTotal() {
+  const vals = weeklyInputs().map(inp => parseTime(inp.value));
+  $("weeklyTotal").textContent = vals.every(v => v !== null) ? formatMinutes(vals.reduce((x, y) => x + y, 0)) : "–";
+}
+
+function renderWeeklyList() {
+  const ul = $("weeklyList");
+  ul.textContent = "";
+  const current = weeklyAt(todayKey());
+  if (!weeklySchedules.length) {
+    const li = document.createElement("li");
+    li.textContent = "Nessuno: vale 07:12 dal lunedì al venerdì.";
+    ul.appendChild(li);
+    return;
+  }
+  for (const w of [...weeklySchedules].sort((x, y) => y.from.localeCompare(x.from))) {
+    const li = document.createElement("li");
+    if (w === current) li.className = "current";
+    const txt = document.createElement("span");
+    txt.textContent = "dal " + formatDateShort(w.from) + ": " + w.due.map(formatMinutes).join(" · ") +
+      " (" + formatMinutes(w.due.reduce((x, y) => x + y, 0)) + ")";
+    const del = document.createElement("button");
+    del.type = "button";
+    del.textContent = "elimina";
+    del.addEventListener("click", () => deleteWeekly(w.from));
+    li.append(txt, del);
+    ul.appendChild(li);
+  }
+}
+
+/* proposal: { from, due } (da "Adegua") oppure nulla (orario in vigore oggi). */
+function openWeekly(proposal) {
+  const base = proposal || weeklyAt(todayKey()) || { due: [DEFAULT_DUE, DEFAULT_DUE, DEFAULT_DUE, DEFAULT_DUE, DEFAULT_DUE] };
+  weeklyInputs().forEach((inp, i) => { inp.value = formatMinutes(base.due[i]); });
+  $("weeklyFrom").value = proposal ? proposal.from : mondayOf(todayKey());
+  $("weeklyError").textContent = "";
+  updateWeeklyTotal();
+  renderWeeklyList();
+  $("weeklyDialog").showModal();
+  weeklyInputs()[0].focus();
+}
+
+function closeWeekly() {
+  if ($("weeklyDialog").open) $("weeklyDialog").close();
+}
+
+function confirmWeekly() {
+  const vals = weeklyInputs().map(inp => parseTime(inp.value));
+  if (vals.some(v => v === null)) {
+    $("weeklyError").textContent = "Indicare il dovuto di tutti i giorni (HH:MM).";
+    return;
+  }
+  const from = $("weeklyFrom").value;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) {
+    $("weeklyError").textContent = "Indicare la data da cui vale l'orario.";
+    return;
+  }
+  weeklySchedules = weeklySchedules.filter(w => w.from !== from);
+  weeklySchedules.push({ from, due: vals });
+  weeklySchedules.sort((x, y) => x.from.localeCompare(y.from));
+  closeWeekly();
+  const low = vals.filter(v => v > 0 && v < MIN_DAY).length;
+  showMessage("Orario settimanale salvato, valido dal " + formatDateShort(from) + "." +
+    (low ? " Attenzione: " + low + (low === 1 ? " giorno ha" : " giorni hanno") + " un dovuto inferiore a 06:00." : ""), low ? "error" : "ok");
+  changed();
+}
+
+function deleteWeekly(from) {
+  if (!confirm("Eliminare l'orario settimanale valido dal " + formatDateShort(from) + "?")) return;
+  weeklySchedules = weeklySchedules.filter(w => w.from !== from);
+  renderWeeklyList();
   changed();
 }
 
@@ -3460,6 +3953,8 @@ function confirmEdit() {
 function clearAll() {
   if (!confirm("Eliminare timbrature, giustificativi e dati importati di TUTTI i giorni?")) return;
   days = {};
+  extraWork = {};
+  irisMonths = {};
   nextId = 1;
   currentKey = todayKey();
   lastInsertedDirection = "E";
@@ -3567,11 +4062,11 @@ function confirmJust() {
   const others = day.justs.filter(x => x.id !== editingJustId);
   if (kind === "day") {
     const existingGG = others.filter(x => x.kind === "day");
-    if (existingGG.length) {
+    if (existingGG.length && !(justType(code).dominant && !existingGG.some(x => justType(x.code).dominant))) {
       $("justError").textContent = "C'è già una giornata intera (" + existingGG.map(x => x.code).join(", ") + ") in questo giorno.";
       return;
     }
-    if (code !== "LA" && others.length) {
+    if (code !== "LA" && !justType(code).dominant && others.length) {
       $("justError").textContent = "Una giornata intera di " + code +
         " non ammette altri istituti nello stesso giorno: rimuovi prima gli altri giustificativi.";
       return;
@@ -3876,6 +4371,7 @@ function renderCalendar() {
     btn.addEventListener("click", () => selectDay(key));
     grid.appendChild(btn);
   }
+  renderMonthBalance();
 }
 
 function moveCalendar(delta) {
@@ -3951,12 +4447,29 @@ function recalculate() {
   $("prevDay").disabled = idx <= 0;
   $("nextDay").disabled = idx < 0 || idx >= keys.length - 1;
 
-  /* Orario dovuto del giorno */
-  if (document.activeElement !== $("dailyDue")) $("dailyDue").value = formatMinutes(day.due);
-  $("dueHint").textContent = day.dueManual
-    ? "Modificato per questo giorno (" + (day.iris ? "IRIS" : "default") + ": " + formatMinutes(referenceDue(day)) + ")"
-    : (day.iris ? "Da IRIS" : "Default 07:12");
-  $("resetDue").hidden = !day.dueManual;
+  /* Dovuto giornaliero (R2) e straordinari da svolgere (R10) */
+  $("dueValue").textContent = formatMinutes(a.due);
+  $("dueValue").classList.toggle("due-error", a.due > 0 && a.due < MIN_DAY);
+  const src = a.dueSrc;
+  $("dueHint").textContent = src.source === "iris" ? "Da IRIS"
+    : src.source === "weekend" ? "Sabato e domenica: non lavorativo"
+    : src.source === "weekly" ? "Orario settimanale dal " + formatDateShort(src.from)
+    : "Predefinito (nessun orario settimanale)";
+  /* Il campo si aggiorna salvo durante la digitazione coerente con il valore. */
+  const extraEl = $("extraWork");
+  const extraStored = extraWork[currentKey] || 0;
+  const extraShown = extraEl.value === "" ? 0 : parseTime(extraEl.value);
+  if (document.activeElement !== extraEl || (extraShown !== null && extraShown !== extraStored)) {
+    extraEl.value = extraStored ? formatMinutes(extraStored) : "";
+  }
+  const mm = dueMismatch();
+  $("dueMismatch").hidden = !mm;
+  if (mm) {
+    $("dueMismatchText").textContent = "⚠ Il dovuto di IRIS non coincide con il tuo orario settimanale dal " +
+      formatDateShort(mm.first) + " (" + mm.count + (mm.count === 1 ? " giorno" : " giorni") + "; es. " +
+      formatDateShort(mm.first) + ": IRIS " + formatMinutes(days[mm.first].iris.due) + ", orario " +
+      formatMinutes(weeklyDueAt(mm.first)) + ").";
+  }
 
   $("recoverDebt").checked = !!day.recover;
 
@@ -3968,13 +4481,17 @@ function recalculate() {
   $("debtWindow").textContent = formatMinutes(a.windowAbs);
   $("debt").textContent = formatMinutes(missing);
   $("overtime").textContent = formatMinutes(overtimeMinutes(a));
-  setExitBox("predictedExit", computeExit(a, day.due, day.recover), "dovuto raggiunto");
+  const bal = $("dayBalance");
+  bal.textContent = (a.balance > 0 ? "+" : "") + formatSignedMinutes(a.balance);
+  bal.classList.toggle("bal-neg", a.balance < 0);
+  bal.classList.toggle("bal-pos", a.balance > 0);
+  setExitBox("predictedExit", computeExit(a, a.due + a.extra, day.recover), a.extra ? "obiettivo raggiunto" : "dovuto raggiunto");
   /*
    * Uscita minima (R10): il minimo di 06:00 si conta sul totale reale
    * (lavoro + giustificativi presenti), senza considerare coperte le
    * assenze 9-12: si chiama sempre come se "Recupera" fosse spuntato.
    */
-  setExitBox("predictedMinExit", computeExit(a, MIN_DAY, true), "06:00 raggiunte");
+  setExitBox("predictedMinExit", computeExit(a, MIN_DAY, true, true), "06:00 raggiunte");
 
   /* Confronto con IRIS (cartina di tornasole, R12) */
   const cmp = $("irisCompare");
@@ -4026,7 +4543,13 @@ $("recoverDebt").addEventListener("change", () => {
   getDay().recover = $("recoverDebt").checked;
   changed();
 });
-$("resetDue").addEventListener("click", resetDue);
+$("weeklyBtn").addEventListener("click", () => openWeekly());
+$("adaptWeekly").addEventListener("click", () => { const mm = dueMismatch(); if (mm) openWeekly(mm); });
+$("cancelWeekly").addEventListener("click", closeWeekly);
+$("confirmWeekly").addEventListener("click", confirmWeekly);
+$("weeklyDialog").addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.tagName !== "BUTTON") { e.preventDefault(); confirmWeekly(); }
+});
 $("restoreImport").addEventListener("click", restoreImport);
 $("prevDay").addEventListener("click", () => stepDay(-1));
 $("nextDay").addEventListener("click", () => stepDay(1));
@@ -4064,7 +4587,8 @@ $("conflictAllIris").addEventListener("click", () => setAllConflictChoices("iris
 $("conflictApply").addEventListener("click", applyConflictChoices);
 $("conflictCancel").addEventListener("click", cancelConflictImport);
 $("conflictDialog").addEventListener("cancel", e => { e.preventDefault(); cancelConflictImport(); });
-$("importAgain").addEventListener("click", () => setImportState("ready"));
+$("importNew").addEventListener("click", () => setImportState("ready"));
+$("importCancel").addEventListener("click", refreshImportBox);
 
 $("autosave").addEventListener("change", toggleAutosave);
 $("saveFile").addEventListener("click", exportFile);
@@ -4072,12 +4596,21 @@ $("loadFileBtn").addEventListener("click", () => $("loadFile").click());
 $("loadFile").addEventListener("change", e => importFile(e.target.files[0]));
 $("clearSaved").addEventListener("click", clearSaved);
 
-setupTimeInput($("dailyDue"));
+setupTimeInput($("extraWork"));
+for (let i = 0; i < 5; i++) setupTimeInput($("weeklyDue" + i));
 setupTimeInput($("stampTime"));
 setupTimeInput($("editTime"));
 setupTimeInput($("justStart"));
 setupTimeInput($("justEnd"));
 setupTimeInput($("justDuration"));
+
+/* Dati delle versioni 1.x nel browser: incompatibili, si cancellano (R27). */
+try {
+  for (let i = localStorage.length - 1; i >= 0; i--) {
+    const k = localStorage.key(i);
+    if (k && k.startsWith(OLD_STORAGE_PREFIX)) localStorage.removeItem(k);
+  }
+} catch (_) {}
 
 /* Ripristino dal salvataggio automatico, se attivo */
 if (autosaveEnabled()) {
@@ -4205,307 +4738,6 @@ $("calcClear").addEventListener("click", calcClearAll);
 
 renderCalc();
 updateCalcButtons();
-
-/* ================================================================== */
-/*  STRUMENTI · FILTRO A WHITELIST (R20)                               */
-/* ================================================================== */
-
-/* Parole ammesse (minuscolo, senza accenti). Tutto il resto diventa "▪". */
-const IRIS_WORDS = new Set((
-  "data date giorno giorni gg entrata entrate uscita uscite ingresso ingressi " +
-  "timbratura timbrature timbr orario orari ora ore teorico teorica teoriche teorici " +
-  "lavorato lavorata lavorate lavorati lavoro totale totali tot saldo saldi " +
-  "straordinario straordinari strao ferie permesso permessi causale causali " +
-  "assenza assenze presenza presenze mensa pausa pranzo debito debiti credito " +
-  "crediti eccedenza recupero recuperi festivo festivi festivita riposo riposi " +
-  "malattia missione trasferta smart working agile telelavoro flessibilita " +
-  "flessibile flex turno turni mese anno settimana cartellino riepilogo dettaglio " +
-  "anomalia anomalie giustificativo giustificativi note nota tipo verso terminale " +
-  "rilevatore dalle alle dal al da del della delle dei di il lo la le gli in per " +
-  "con su ok si no non inizio fine minuti min hh mm ordinario ordinaria ordinarie " +
-  "nominale dovuto dovuta dovute residuo residui residue maturato maturati godute " +
-  "goduti spettanti banca cumulo compensativo compensativi notturno notturne " +
-  "reperibilita buono buoni pasto ticket mancata omessa omesse rientro rientri " +
-  "iris orologio esterno interno servizio uff ufficio inserita inserite " +
-  "manuale automatica annullata annullate valida valide giornaliero giornaliera " +
-  "lunedi martedi mercoledi giovedi venerdi sabato domenica " +
-  "lun mar mer gio ven sab dom " +
-  "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre " +
-  "novembre dicembre gen feb apr mag giu lug ago set ott nov dic " +
-  "lu ma me gi ve sa do gg unic nl pb recpb trasa torev rcoms mvism rca vuoto sequenza " +
-  "rilevazione neg str dovute rese liquidato fasce cod res resid fruito comp corr " +
-  "prec ass compensativi addebitati recuperare viaggio compensabili maggiorato ind lav"
-).split(/\s+/));
-
-function irisNormalizeWord(w) {
-  return w.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-}
-
-/*
- * Filtra una stringa tenendo solo: date, orari (anche con segno o decimali),
- * numeri di 1-2 cifre, anni 19xx/20xx, singole lettere, parole della
- * whitelist e punteggiatura. Il resto diventa "▪" (sequenze accorpate).
- * Le sequenze che mescolano lettere e cifre (codici, codice fiscale,
- * targhe...) vengono oscurate per intero, salvo forme tipo "E08:02" o
- * "08:02U". I segmenti tra  e  (etichette immagine già
- * filtrate) passano invariati.
- */
-function irisFilterText(text) {
-  const segRe = /[^]*|\s+|[A-Za-zÀ-ÖØ-öø-ÿ0-9]+(?:[:.,\/\-][A-Za-zÀ-ÖØ-öø-ÿ0-9]+)*|./gu;
-  const tokenRe = /\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}|[+\-]?\d{1,3}[:.,]\d{2}|\d{1,2}[\/\-]\d{1,2}(?!\d)|\d+|[A-Za-zÀ-ÖØ-öø-ÿ]+|./gu;
-  const out = [];
-
-  const filterToken = t => {
-    if (/^\d+$/.test(t)) return t.length <= 2 || /^(19|20)\d{2}$/.test(t) ? t : "▪";
-    if (/^[A-Za-zÀ-ÖØ-öø-ÿ]+$/u.test(t)) {
-      return t.length === 1 || IRIS_WORDS.has(irisNormalizeWord(t)) ? t : "▪";
-    }
-    if (/\d/.test(t)) return t;            /* date e orari riconosciuti */
-    return t === "@" ? "▪" : t;            /* punteggiatura */
-  };
-
-  /* Indirizzi e-mail e web oscurati per intero */
-  text = text
-    .replace(/[^\s\uE000\uE001]*@[^\s\uE000\uE001]*/g, " ▪ ")
-    .replace(/(?:https?:\/\/|www\.)[^\s\uE000\uE001]*/gi, " ▪ ");
-
-  for (const m of text.matchAll(segRe)) {
-    const seg = m[0];
-    if (seg.startsWith("")) { out.push(seg.slice(1, -1)); continue; }
-    if (/^\s+$/.test(seg)) { out.push(" "); continue; }
-
-    const hasLetter = /[A-Za-zÀ-ÖØ-öø-ÿ]/u.test(seg);
-    const hasDigit = /\d/.test(seg);
-    /* Forme del cartellino ammesse: E0809, U1423-3, 0900-0913:PB, 0025:PB, GG:LA, 0NL */
-    const irisForm =
-      /^[EUeu]\d{4}(-\d{1,2})?$/.test(seg) ||
-      /^\d{4}(-\d{4})?:[A-Z]{2,6}$/.test(seg) ||
-      /^GG:[A-Z]{2,6}$/.test(seg) ||
-      /^0[A-Z]{1,3}$/.test(seg);
-    if (irisForm) { out.push(seg); continue; }
-    if (hasLetter && hasDigit &&
-        !/^[A-Za-z]{1,2}[+\-]?\d{1,2}[:.]\d{2}$/.test(seg) &&
-        !/^[+\-]?\d{1,2}[:.]\d{2}[A-Za-z]{1,2}$/.test(seg)) {
-      out.push("▪");
-      continue;
-    }
-    for (const t of seg.matchAll(tokenRe)) out.push(filterToken(t[0]));
-  }
-
-  return out.join("")
-    .replace(/▪([.\-_@]?▪)+/g, "▪")
-    .replace(/▪(\s*▪)+/g, "▪")
-    .replace(/ {2,}/g, " ")
-    .trim();
-}
-
-/* Nome file di un'immagine, solo se fatto di sole lettere (es. "entrata.gif"). */
-function irisImageLabel(img) {
-  const alt = irisFilterText(img.getAttribute("alt") || img.getAttribute("title") || "");
-  const src = (img.getAttribute("src") || "").split(/[?#]/)[0].split("/").pop();
-  const file = /^[A-Za-z_\-]{1,20}\.(gif|png|jpe?g|svg|ico)$/i.test(src) ? src : "";
-  const parts = [alt && alt !== "▪" ? alt : "", file].filter(Boolean);
-  /* Racchiusa tra \uE000 e \uE001 per non essere filtrata di nuovo. */
-  return "\uE000[img" + (parts.length ? ": " + parts.join(" ") : "") + "]\uE001";
-}
-
-/*
- * Converte l'HTML degli appunti in testo filtrato che mantiene la struttura:
- *   "R: cella | cella | ..." per ogni riga di tabella "foglia" (senza
- *   tabelle annidate), con marcatori {th} per intestazioni e {cN}/{rN} per
- *   colspan/rowspan; "T: ..." per il testo fuori dalle tabelle.
- * DOMParser non esegue script; attributi, link e campi vengono ignorati.
- */
-function irisFilterHtml(html) {
-  const doc = new DOMParser().parseFromString(html, "text/html");
-  doc.querySelectorAll("script, style, noscript, template, head, input, select, textarea, option, iframe, object, embed").forEach(n => n.remove());
-
-  const lines = [];
-  let textBuf = "";
-  const BLOCKS = new Set(["DIV","P","BR","LI","UL","OL","H1","H2","H3","H4","H5","H6","TABLE","TBODY","THEAD","TFOOT","TR","SECTION","ARTICLE","HEADER","FOOTER","FORM","FIELDSET","DL","DT","DD","CAPTION","HR"]);
-
-  const flushText = () => {
-    const t = irisFilterText(textBuf);
-    if (t && t !== "▪") lines.push("T: " + t);
-    textBuf = "";
-  };
-
-  const cellText = cell => {
-    let t = "";
-    const walk = n => {
-      if (n.nodeType === Node.TEXT_NODE) t += n.nodeValue;
-      else if (n.nodeType === Node.ELEMENT_NODE) {
-        if (n.tagName === "IMG") t += " " + irisImageLabel(n) + " ";
-        else if (n.tagName === "BR") t += " / ";
-        else { n.childNodes.forEach(walk); if (BLOCKS.has(n.tagName)) t += " "; }
-      }
-    };
-    cell.childNodes.forEach(walk);
-    return irisFilterText(t);
-  };
-
-  const walk = node => {
-    if (node.nodeType === Node.TEXT_NODE) { textBuf += node.nodeValue; return; }
-    if (node.nodeType !== Node.ELEMENT_NODE) return;
-
-    if (node.tagName === "TR" && !node.querySelector("tr")) {
-      flushText();
-      const cells = [...node.children].filter(c => c.tagName === "TD" || c.tagName === "TH");
-      const parts = cells.map(c => {
-        let mark = c.tagName === "TH" ? "{th}" : "";
-        const cs = Number(c.getAttribute("colspan") || 1);
-        const rs = Number(c.getAttribute("rowspan") || 1);
-        if (cs > 1) mark += "{c" + cs + "}";
-        if (rs > 1) mark += "{r" + rs + "}";
-        return mark + cellText(c);
-      });
-      if (parts.some(p => p.replace(/\{[^}]*\}|▪/g, "").trim() !== "")) {
-        lines.push("R: " + parts.join(" | "));
-      }
-      return;
-    }
-
-    if (node.tagName === "IMG") { textBuf += " " + irisImageLabel(node) + " "; return; }
-
-    const isBlock = BLOCKS.has(node.tagName);
-    if (isBlock) flushText();
-    if (node.tagName === "TABLE" && !node.querySelector("table")) lines.push("=== tabella ===");
-    node.childNodes.forEach(walk);
-    if (isBlock) flushText();
-  };
-
-  walk(doc.body || doc.documentElement);
-  flushText();
-  return lines.join("\n");
-}
-
-/* Testo semplice: ogni riga diventa "R:" con celle separate da tabulazione. */
-function irisFilterPlain(text) {
-  return text.split(/\r?\n/)
-    .map(line => line.split("\t").map(irisFilterText))
-    .filter(cells => cells.some(c => c && c !== "▪"))
-    .map(cells => (cells.length > 1 ? "R: " : "T: ") + cells.join(" | "))
-    .join("\n");
-}
-
-function irisBrowserName() {
-  const ua = navigator.userAgent;
-  const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox"
-    : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "altro";
-  const os = /Windows/.test(ua) ? "Windows" : /Mac OS X/.test(ua) ? "macOS"
-    : /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iOS"
-    : /Linux/.test(ua) ? "Linux" : "altro";
-  return browser + " / " + os;
-}
-
-
-/* ================================================================== */
-/*  STRUMENTI · ESEMPIO FILTRATO PER L'ASSISTENZA (R20)                */
-/*  Serve solo se IRIS cambia formato: produce una versione senza dati */
-/*  personali (whitelist) da incollare in chat. L'originale non viene  */
-/*  conservato né mostrato.                                            */
-/* ================================================================== */
-
-let irisFiltered = "";   /* unico dato conservato: la versione filtrata */
-
-function toolsShowMessage(text, type = "") {
-  const el = $("toolsMessage");
-  el.textContent = text;
-  el.className = "message" + (type ? " " + type : "");
-}
-
-function toolsProcess(html, plain) {
-  let body = "";
-  let source = "";
-  if (plain && plain.trim() && /RILEVAZIONE\s+DEL\s+MESE/i.test(plain)) {
-    body = plain.split(/\r?\n/).map(l => irisFilterText(l)).filter(l => l && l !== "▪").map(l => "T: " + l).join("\n");
-    source = "testo PDF";
-  } else if (html && html.trim()) {
-    body = irisFilterHtml(html);
-    source = "html";
-  }
-  if (!body && plain && plain.trim()) {
-    body = irisFilterPlain(plain);
-    source = "testo";
-  }
-  if (!body) {
-    toolsShowMessage("Negli appunti non c'è testo utilizzabile.", "error");
-    return;
-  }
-  const rows = (body.match(/^R: /gm) || []).length;
-  irisFiltered = "[Cartellino IRIS filtrato · formato: " + source + " · browser: " +
-    irisBrowserName() + " · righe tabella: " + rows + "]\n" + body;
-  $("toolsPreview").textContent = irisFiltered;
-  $("toolsPreview").hidden = false;
-  $("toolsCopy").disabled = false;
-  $("toolsClear").disabled = false;
-  toolsShowMessage("Esempio filtrato pronto: controllalo, poi premi \"Copia per Claude\".", "ok");
-}
-
-async function toolsReadClipboard() {
-  try {
-    let html = "", plain = "";
-    if (navigator.clipboard && navigator.clipboard.read) {
-      for (const item of await navigator.clipboard.read()) {
-        if (!html && item.types.includes("text/html")) html = await (await item.getType("text/html")).text();
-        if (!plain && item.types.includes("text/plain")) plain = await (await item.getType("text/plain")).text();
-      }
-    } else if (navigator.clipboard && navigator.clipboard.readText) {
-      plain = await navigator.clipboard.readText();
-    }
-    toolsProcess(html, plain);
-  } catch (_) {
-    toolsShowMessage("Il browser non ha consentito la lettura: clicca nel riquadro tratteggiato e premi Ctrl+V.", "error");
-  }
-}
-
-async function toolsCopy() {
-  if (!irisFiltered) return;
-  let ok = false;
-  try {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(irisFiltered);
-      ok = true;
-    }
-  } catch (_) { ok = false; }
-  if (!ok) {
-    const ta = document.createElement("textarea");
-    ta.value = irisFiltered;
-    ta.setAttribute("readonly", "");
-    ta.style.position = "fixed";
-    ta.style.left = "-9999px";
-    document.body.appendChild(ta);
-    ta.select();
-    try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
-    ta.remove();
-  }
-  toolsShowMessage(ok
-    ? "Versione filtrata copiata negli appunti: incollala nella chat con Claude."
-    : "Copia non riuscita: seleziona il testo dell'anteprima e copialo a mano.",
-    ok ? "ok" : "error");
-}
-
-function toolsClear() {
-  irisFiltered = "";
-  $("toolsPreview").textContent = "";
-  $("toolsPreview").hidden = true;
-  $("toolsCopy").disabled = true;
-  $("toolsClear").disabled = true;
-  toolsShowMessage("");
-}
-
-$("toolsPasteZone").addEventListener("paste", e => {
-  e.preventDefault();
-  e.stopPropagation();
-  toolsProcess(e.clipboardData.getData("text/html"), e.clipboardData.getData("text/plain"));
-});
-$("toolsRead").addEventListener("click", toolsReadClipboard);
-$("toolsCopy").addEventListener("click", toolsCopy);
-$("toolsClear").addEventListener("click", toolsClear);
-/* Il riquadro accetta solo l'incolla, non la digitazione. */
-$("toolsPasteZone").addEventListener("beforeinput", e => {
-  if (e.inputType !== "insertFromPaste") e.preventDefault();
-});
 </script>
 </body>
 </html>

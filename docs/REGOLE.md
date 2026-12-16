@@ -1,6 +1,6 @@
 # Orario chiaro: regole di calcolo
 
-Estratto della documentazione tecnica contenuta in testa a `index.html` (versione 1.2.0).
+Estratto della documentazione tecnica contenuta in testa a `index.html` (versione 2.0.0).
 Il testo è scritto per essere letto anche da un assistente AI: allegando `index.html` a una richiesta di modifica si fornisce tutto il contesto.
 
 ## 1. Scopo
@@ -9,8 +9,9 @@ Il testo è scritto per essere letto anche da un assistente AI: allegando `index
 Pagina per gestire le giornate lavorative di un dipendente della Regione
 Valle d'Aosta: timbrature e giustificativi inseriti a mano o importati da
 IRIS (IrisWEB, applicativo presenze), calcolo di ore lavorate, assenze nella
-fascia obbligatoria 09:00-12:00, ore mancanti, straordinari, uscita prevista
-e uscita minima, con confronto con i totali calcolati da IRIS.
+fascia obbligatoria 09:00-12:00, saldo del giorno (debito o straordinari),
+ore mancanti, uscita prevista e uscita minima, con confronto con i totali
+calcolati da IRIS.
 Contiene anche una calcolatrice di orari indipendente.
 ```
 
@@ -21,7 +22,7 @@ Contiene anche una calcolatrice di orari indipendente.
   giornate, una visualizzata alla volta (currentKey).
 - Timbratura: { id, time, direction "E"|"U", auto, service, iris }
   (il campo "conflict" dei salvataggi precedenti è ignorato).
-- Giornata: { key, due, dueManual, recover, stamps, justs, iris, sent }
+- Giornata: { key, recover, stamps, justs, iris, sent }
   con sent = { chiave operazione: "AAAA-MM-GG" } (R24).
 - Giustificativo: { id, code, kind, start, end, minutes, auto, iris }.
   kind: "interval" (dalle/alle), "duration" (durata), "day" (giornata intera).
@@ -33,8 +34,14 @@ Contiene anche una calcolatrice di orari indipendente.
 - Uscita sbilanciata: USCITA senza ENTRATA aperta che la preceda.
 - Entrata sbilanciata: ENTRATA seguita da un'altra ENTRATA senza USCITA.
   L'ultima entrata ancora aperta non è sbilanciata (si è al lavoro).
-- Orario dovuto del giorno: default 07:12, da IRIS se importato, oppure
-  impostato a mano per il singolo giorno (es. 06:00 per il continuato).
+- Dovuto giornaliero: ore dovute del giorno (R2), da IRIS se importato,
+  altrimenti dall'orario settimanale o 07:12; 0 sabato e domenica.
+- Orario settimanale: dovuto dal lunedì al venerdì valido da una data
+  fino al cambio successivo (weeklySchedules, salvato).
+- Saldo del giorno: totale - dovuto giornaliero (= flessibilità di IRIS);
+  negativo = debito, positivo = straordinari.
+- Straordinari da svolgere: tempo in più che si vuole fare nel giorno,
+  solo per l'uscita prevista e le ore mancanti (extraWork, non salvato).
 - Fascia obbligatoria: 09:00-12:00. Fascia pausa pranzo: 12:00-14:59.
 - Periodo coperto: lavoro (timbrature e TRASA) più giustificativi a
   intervallo che coprono tempo.
@@ -51,12 +58,26 @@ R1  Formato orari
       verso (al massimo due timbrature per minuto). Il pulsante
       "Inserisci" si disabilita solo per il doppione vero.
 
-R2  Orario dovuto del giorno
-    - Default 07:12; se il giorno è importato da IRIS si usa il dovuto IRIS
-      (H lav. - flessibilità; 0 nei giorni festivi/non lavorativi).
-    - Modificabile per il solo giorno visualizzato; "Ripristina" torna al
-      valore di riferimento (IRIS o 07:12).
-    - Usato da ore mancanti e uscita prevista. NON usato dagli straordinari.
+R2  Dovuto giornaliero e orario settimanale
+    - Dovuto giornaliero, in ordine: dovuto IRIS se il giorno è importato
+      (H lav. - flessibilità; 0 nei festivi e non lavorativi); 0 il sabato e
+      la domenica; orario settimanale in vigore nella data; 07:12.
+    - Nella sezione Giorno è solo in lettura, con la provenienza ("Da
+      IRIS", "Orario settimanale dal ...", "Predefinito", "Sabato e
+      domenica"), e accanto il pulsante "Imposta orario settimanale".
+    - Orario settimanale: cinque valori dal lunedì al venerdì e "Valido
+      dal" (default lunedì della settimana corrente, modificabile); vale
+      fino al successivo; le date precedenti mantengono l'orario allora in
+      vigore. Elenco degli orari con "elimina". Totale settimanale solo
+      informativo (part-time non gestiti). Salvato.
+    - Confronto con IRIS (dueMismatch): giorni lavorativi importati con
+      dovuto IRIS positivo diverso dall'orario settimanale -> riquadro
+      giallo e "Adegua orario settimanale", che apre la finestra con la
+      proposta (dal lunedì della prima settimana diversa, per ogni giorno
+      il valore IRIS più frequente da lì in poi): si salva solo
+      confermando. Un dovuto IRIS 0 non è mai una differenza.
+    - Dovuto positivo ma inferiore a 06:00: ammesso, con errore (R18).
+    - Usato da saldo, straordinari, ore mancanti, uscita prevista, R17.
 
 R3  Ordinamento e accoppiamento
     - Timbrature sempre trattate in ordine di orario; nello stesso minuto
@@ -81,8 +102,6 @@ R4  Pausa pranzo
       pausa (pausa minima di 30 minuti).
     - Un giustificativo a intervallo può coprire la pausa pranzo
       (es. RCOMS 09:00-15:00: nessuna pausa decurtata).
-    - Eccezione 6 ore: nessuna pausa se dovuto = 06:00 ed esistono
-      esattamente 2 timbrature E -> U di durata esatta 6 ore.
 
 R5  Tabella del giorno
     - Colonne: Origine, Verso/Tipo, Orario, Ore lavorate/Effetto, Azioni.
@@ -103,7 +122,8 @@ R6  Totale ore di lavoro (come "H lav." di IRIS)
     - + giustificativi a intervallo che coprono tempo (solo la parte non
       già lavorata), con la regola R17 per la parte fuori 9-12.
     - + giustificativi a durata (con R17).
-    - Con un giustificativo a giornata intera il totale è 07:12 (R28).
+    - Con un giustificativo a giornata intera il totale è il dovuto
+      giornaliero (R28).
     - - RECPB (durata o lunghezza dell'intervallo).
     - L'entrata aperta non contribuisce. Minimo 00:00.
 
@@ -117,16 +137,26 @@ R7  Assenze fascia 9-12
     - 00:00 senza dati o con giustificativo a giornata intera.
 
 R8  Ore mancanti
-    - Orario dovuto del giorno - Totale ore di lavoro, minimo 00:00.
+    - Dovuto giornaliero + Straordinari da svolgere - Totale ore di
+      lavoro, minimo 00:00.
 
-R9  Straordinari
-    - (Totale ore + Assenze 9-12) - 07:12, minimo 00:00: si considera
-      sempre coperta la fascia 9-12; soglia SEMPRE 07:12 (come IRIS),
-      anche se il dovuto del giorno è diverso.
+R9  Saldo del giorno e straordinari
+    - Saldo del giorno = Totale ore di lavoro - Dovuto giornaliero, con
+      segno (= flessibilità di IRIS): rosso se negativo (debito), verde
+      se positivo.
+    - Straordinari = parte positiva del saldo (minimo 00:00); sabato,
+      domenica e festivi (dovuto 0) tutte le ore sono straordinari.
+    - Le assenze 9-12 non si sommano (prima della 2.0.0 si sommavano con
+      soglia fissa 07:12).
 
 R10 Orario di uscita previsto e uscita minima (06:00)
-    - computeExit(analisi, obiettivo, recupera): obiettivo = dovuto del
-      giorno (uscita prevista) oppure 06:00 (uscita minima).
+    - computeExit(analisi, obiettivo, recupera, minima): uscita prevista
+      con obiettivo = dovuto giornaliero + "Straordinari da svolgere";
+      uscita minima con obiettivo 06:00 e minima = vero.
+    - "Straordinari da svolgere" (campo nella sezione Giorno): vuoto =
+      00:00; vale per il giorno su cui è scritto finché la pagina resta
+      aperta (cambiare giorno non lo cancella); NON viene salvato e non
+      cambia saldo né straordinari.
     - L'uscita minima usa SEMPRE il totale reale (recupera = vero): le
       assenze 9-12 non si considerano coperte, perché il minimo di 06:00
       vale sulle ore effettive più i giustificativi presenti (come IRIS e
@@ -139,13 +169,15 @@ R10 Orario di uscita previsto e uscita minima (06:00)
       timbratura; se è un'USCITA si ipotizza il rientro immediato (e le
       assenze 9-12 si ricalcolano con presenza da quell'ora).
     - Partenza dentro la pausa già attivata -> spostata a fine pausa.
-    - Pausa non ancora fatta -> si aggiungono sempre 30 minuti, tranne
-      con obiettivo 06:00 (continuato).
-    - Singola coppia E -> U con obiettivo 06:00: uscita + tempo da
+    - Pausa non ancora fatta -> si aggiungono sempre 30 minuti all'uscita
+      prevista (anche con dovuto 06:00), mai all'uscita minima
+      (continuato).
+    - Uscita minima con singola coppia E -> U: uscita + tempo da
       recuperare, senza pausa.
-    - Visualizzazione: orario; "dovuto raggiunto" / "06:00 raggiunte" se
-      il tempo da recuperare è <= 0; "-" in rosso se non calcolabile
-      (dovuto 0, nessun dato).
+    - Visualizzazione: orario; "dovuto raggiunto" (o "obiettivo
+      raggiunto" con straordinari da svolgere) / "06:00 raggiunte" se il
+      tempo da recuperare è <= 0; "-" in rosso se non calcolabile
+      (obiettivo 0, nessun dato).
     - Esempio: E09:00 U10:00 E11:00 U12:00 E13:00, dovuto 07:12
       -> Totale 02:00, Assenze 9-12 01:00, Ore mancanti 05:12
       -> senza spunta 13:00 + 05:12 - 01:00 = 17:12; con spunta 18:12.
@@ -164,12 +196,18 @@ R12 Confronto con IRIS (cartina di tornasole)
 R13 Giorni e calendario
     - Sezione "Giorno" in alto: data, ◀ ▶ tra i giorni disponibili, "Oggi",
       etichette (Importato da IRIS, IRIS modificato, manuale, festivo, oggi),
-      orario dovuto del giorno, "Ripristina importazione".
+      dovuto giornaliero con "Imposta orario settimanale", "Straordinari
+      da svolgere", eventuale riquadro di differenza con IRIS (R2),
+      "Ripristina importazione".
+    - Riepilogo: Totale ore di lavoro, Saldo del giorno, Straordinari,
+      Assenze fascia 9-12, Ore mancanti, Orario di uscita previsto,
+      Uscita minima (06:00).
     - Calendario mensile: cliccabili solo i giorni disponibili (importati,
       con dati, oggi); festivi/non lavorativi su fondo grigio; puntino
       blu = IRIS intatto, arancione = modificato o manuale, rosso = avvisi;
-      codice in piccolo per le giornate intere (LA, FERIE...).
-    - Ogni giorno ricorda le proprie correzioni, il dovuto e la spunta.
+      codice in piccolo per le giornate intere (LA, FERIE...); sotto il
+      nome del mese il saldo del mese (R29).
+    - Ogni giorno ricorda le proprie correzioni e la spunta.
     - Dopo un'importazione si apre oggi se compreso, altrimenti l'ultimo
       giorno importato non futuro.
 
@@ -177,8 +215,9 @@ R14 Inserimento, rimozione, "Elimina tutto"
     - Inserimento sul giorno visualizzato; il verso proposto si alterna.
     - "rimuovi" elimina subito la voce (anche se IRIS: per riaverla
       "Ripristina importazione").
-    - "Elimina tutto" (con conferma) cancella tutti i giorni e i dati
-      importati, torna a oggi con dovuto 07:12.
+    - "Elimina tutto" (con conferma) cancella tutti i giorni, i dati
+      importati e gli straordinari da svolgere e torna a oggi; gli orari
+      settimanali restano (si eliminano dalla loro finestra).
     - "Ripristina importazione" (con conferma) riporta SOLO il giorno
       visualizzato ai dati IRIS, eliminando correzioni, voci manuali e
       spunte "richiesta inviata".
@@ -197,13 +236,16 @@ R15 Importa da IRIS (testo del PDF "Stampa cartellino")
                     sono comunque automatiche); suffisso -3 = servizio;
                     U ed E nello stesso minuto restano entrambe
         giustificativi: 0900-0913:PB (intervallo), 0025:PB (durata),
-                    GG:LA (giornata intera)
+                    GG:LA (giornata intera); i codici possono contenere
+                    cifre (es. GG:MD100)
         totali a fine riga (ore sempre a 2 cifre, anche su una riga a
                     sé): "07.14 00.02" o attaccati "07.1400.02" =
                     H lav. e flessibilità; un solo numero negativo =
                     solo flessibilità (giorno vuoto); un solo positivo =
                     H lav. con flessibilità 0
         note: "Giorno vuoto", "TIMBRATURE NON IN SEQUENZA"
+        totali del mese: "Ore dovute: 165.36" e "Ore rese: 173.55" (anche
+                    col valore sulla riga successiva) -> irisMonths (R29)
         il contenuto di un giorno può continuare sulle righe successive
         fino ai suoi totali; la riga dei totali del mese (solo numeri,
         almeno 3 valori, es. "146.3205.09 -02.37"), intestazioni ripetute
@@ -228,9 +270,11 @@ R16 Giustificativi
            | come copertura; giustifica |
            | le assenze 9-12 (viaggio)  |
     FERIE  | copre tempo (+), min 02:00 | intervallo, durata, giornata
-    LA     | giornata intera = 07:12    | giornata (regole: R28)
+    LA     | giornata intera = dovuto   | giornata (regole: R28)
     RCOMS  | copre tempo (+)            | intervallo, durata, giornata
     MVISM  | copre tempo (+)            | intervallo, durata, giornata
+    MD100  | malattia retribuita al     | giornata (dominante: R28)
+           | 100%, giornata = dovuto    |
     - Codici diversi importati da IRIS: trattati come copertura di tempo,
       con avviso.
     - "+ Giustificativo": finestra con tipo, forma (solo quelle ammesse),
@@ -242,13 +286,16 @@ R17 Regola anti-straordinario sui giustificativi
     - La parte di un giustificativo a intervallo DENTRO 09:00-12:00 conta
       sempre per intero (anche se genera straordinari).
     - La parte FUORI dalla fascia e le durate contano solo fino a portare
-      il totale a 07:12: l'eccedenza non conta ed è segnalata.
+      il totale al dovuto giornaliero (07:12 se non diverso; 0 il sabato e
+      la domenica): l'eccedenza non conta ed è segnalata.
     - Esempio: lavoro 09-11 e 14-19, MVISM 11-13 -> MVISM conta 11-12,
       12-13 eccedente; totale 08:00, straordinari 00:48.
 
 R18 Avvisi (sotto il riepilogo; puntino rosso nel calendario)
     - Timbrature sbilanciate.
     - Codice non gestito; FERIE sotto le 02:00; giustificativo eccedente.
+    - Dovuto giornaliero positivo ma inferiore a 06:00 (da IRIS o
+      dall'orario settimanale).
     - Giornate intere (R28): timbrature non conteggiate, istituti non
       ammessi o non necessari, più giornate intere.
     - Trasferte (R23): servizio non coperto da TRASA; timbratura normale
@@ -265,26 +312,46 @@ R19 Salvataggio (facoltativo)
       default): salva a ogni modifica e ripristina all'apertura; togliendo
       la spunta i dati salvati vengono cancellati.
     - "Salva su file" (JSON) e "Carica da file" (sostituisce, con conferma;
-      versioni e conversione: R27).
+      versioni e conversione: R27). Nome proposto (saveFileName):
+      orario-chiaro-AAAAMMGG-HHMMSS.json, ora locale; dove salvarlo e i
+      doppioni li gestisce il browser.
+    - Sotto la casella e sotto "Salva su file" una riga di aiuto: il primo
+      salva solo in questo browser e non è una copia di sicurezza; il
+      secondo crea una copia da conservare o da aprire altrove.
     - "Cancella dati salvati" svuota il browser (la pagina aperta resta).
-    - Si salvano solo giorni, orari, giustificativi, dovuti, spunte e
-      riferimenti IRIS: nessun dato personale.
+    - Si salvano solo giorni, orari, giustificativi, spunte, riferimenti
+      IRIS, orari settimanali (campo "weekly") e totali IRIS dei mesi
+      (campo "irisMonths"): nessun dato personale.
+      Gli straordinari da svolgere non si salvano.
 
-R20 Strumenti · esempio filtrato (sezione richiudibile in fondo)
-    - Serve se IRIS cambia formato: crea dal contenuto copiato una versione
-      senza dati personali da incollare nella chat con un'AI.
-    - Filtro a whitelist (irisFilterText): restano date, orari, numeri di
-      1-2 cifre, anni, singole lettere, parole e codici del cartellino
-      (IRIS_WORDS), forme E0809 / 0900-0913:PB / 0025:PB / GG:LA / 0NL, e
-      punteggiatura. Il resto diventa "▪": nomi, matricola, e-mail, codici
-      misti lettere/cifre. Limite: un dato personale in forma di data
-      passa il filtro, l'utente controlla l'anteprima.
-    - Pulsante "Crea esempio dagli appunti" o Ctrl+V nel riquadro
-      tratteggiato; "Copia per Claude" sostituisce gli appunti.
+R29 Saldo del mese (calendario, sotto il nome del mese)
+    - "Debito -HH:MM" (rosso) o "Straordinari +HH:MM" (verde): somma dei
+      saldi del giorno (R9) del mese visualizzato (monthBalance).
+    - Giorni passati: con dati, il loro saldo; senza timbrature né
+      giustificativi, o mai importati né inseriti, debito pari al dovuto
+      (anche un festivo non ancora importato). Dovuto 0 senza ore: nulla.
+    - Oggi: conta solo se il dovuto è raggiunto e non ci sono errori,
+      altrimenti è incompleto ed escluso. Giorni futuri esclusi.
+    - Giorni errati, esclusi (isErrorDay): timbrature sbilanciate, entrata
+      senza uscita in un giorno passato, "timbrature non in sequenza" di
+      IRIS. I giorni con "sotto le 06:00" o assenze 9-12 contano.
+    - Note sotto il saldo, se servono: "N giorni da sistemare esclusi",
+      "di cui N giorni senza dati". Tooltip "Calcolato fino al ...".
+    - Confronto con IRIS solo per i mesi interamente passati: IRIS = "Ore
+      rese" - "Ore dovute" del PDF (irisMonths); "IRIS: +HH:MM ✓" se
+      coincide, "≠" se diverso.
 
-R28 Giornate intere (GG:LA, GG:FERIE, GG:RCOMS, GG:MVISM)
-    - Totale sempre 07:12, una sola volta anche con più giornate intere
-      (avviso). Assenze 9-12 = 0, straordinari = 0.
+R28 Giornate intere (GG:LA, GG:FERIE, GG:RCOMS, GG:MVISM, GG:MD100)
+    - MD100 (malattia retribuita al 100%) è DOMINANTE: la giornata vale
+      il dovuto giornaliero e timbrature, giustificativi e fascia 9-12 sono ignorati
+      (es. si entra, ci si sente male e si va in malattia). Nessun avviso
+      di errore, solo una nota informativa; inserimento sempre ammesso,
+      anche con altre voci (non con un'altra giornata intera già presente,
+      salvo che MD100 sostituisca come dominante).
+    - Totale = dovuto giornaliero (R2), non 07:12 fisso: con una giornata
+      da 06:00 servono 06:00 di ferie e un LA vale 06:00. Una sola volta
+      anche con più giornate intere (avviso). Saldo 0, assenze 9-12 = 0,
+      straordinari = 0.
     - Lavoro agile (LA):
         giustificativi a intervallo dentro 09:00-12:00 (PB, RCOMS, MVISM,
           FERIE...) coprono solo la reperibilità: effetto +00:00
@@ -306,19 +373,26 @@ R28 Giornate intere (GG:LA, GG:FERIE, GG:RCOMS, GG:MVISM)
       normali (R16, R17).
 
 R27 Versioni e conversione dei salvataggi
-    - APP_VERSION (es. "1.1.0") = versione dell'applicazione: è mostrata
+    - APP_VERSION (es. "2.0.0") = versione dell'applicazione: è mostrata
       accanto al titolo "Orario chiaro", nel titolo della scheda del
-      browser ("Orario chiaro 1.1.0") e in fondo alla pagina, e deve
-      coincidere con il file VERSION (prova automatica). DATA_FORMAT = formato dei dati salvati.
+      browser ("Orario chiaro 2.0.0") e in fondo alla pagina, e deve
+      coincidere con il file VERSION (prova automatica). DATA_FORMAT =
+      formato dei dati salvati.
     - Il salvataggio (file e browser) contiene app, appVersion, version (=
-      formato), savedAt, currentKey, nextId, days. I salvataggi della 1.0.0
-      non hanno appVersion: sono indicati come "1.0.0 o precedente".
+      formato), savedAt, currentKey, nextId, weekly, irisMonths, days.
+    - Dalla versione 2.0.0 si riparte da zero (formato 2): i salvataggi
+      delle versioni 1.x (formato inferiore a MIN_DATA_FORMAT) sono
+      rifiutati con "salvataggio di una versione precedente non
+      compatibile: eliminalo e reimporta da IRIS". Le chiavi del browser
+      delle versioni 1.x ("ravda-timbrature-...") vengono cancellate
+      all'apertura; le nuove sono "orario-chiaro-dati" e
+      "orario-chiaro-salvataggio-automatico".
     - Caricamento (migrateSave): formato uguale -> caricato; formato più
-      vecchio -> convertito con i convertitori DATA_MIGRATIONS in sequenza
-      (n -> n+1) e messaggio "dati convertiti dal formato X al formato Y
-      (salvati con la versione …)"; formato più nuovo -> rifiutato con
-      "creato con la versione …: aggiorna la pagina". normalizeDays
-      completa i campi mancanti.
+      vecchio ma non inferiore a MIN_DATA_FORMAT -> convertito con i
+      convertitori DATA_MIGRATIONS in sequenza (n -> n+1) e messaggio
+      "dati convertiti dal formato X al formato Y"; formato più nuovo ->
+      rifiutato con "creato con la versione ...: aggiorna la pagina".
+      normalizeDays completa i campi mancanti.
     - Salvataggio automatico convertito: prima di riscriverlo nel nuovo
       formato si conserva l'originale nella chiave
       "<chiave>-riserva-formato-<n>". Se non è caricabile, il salvataggio
@@ -433,7 +507,11 @@ R22 Riquadro "Importa da IRIS" (percorso guidato, macchina a stati)
       testo non riconosciuto -> 2; cartellino interattivo -> 1; lettura
       bloccata dal browser -> 4, unico messaggio che cita Ctrl+V); "done"
       (spunte verdi su tutti per 1,5 secondi) e poi "collapsed": una riga
-      "✓ Importati N giorni, dal … al …" con "Importa di nuovo".
+      "✓ Importati N giorni, dal … al …" con "Nuova importazione".
+    - Con dati IRIS già presenti il riquadro aperto mostra la nota "I mesi
+      già importati restano; i giorni presenti nel nuovo PDF vengono
+      aggiornati senza perdere le tue correzioni." e "Annulla", che torna
+      alla riga ridotta senza cambiare nulla (refreshImportBox).
     - All'apertura, o dopo "Carica da file", se ci sono dati IRIS il
       riquadro parte ridotto ("✓ Dati IRIS: N giorni, dal … al …"),
       altrimenti parte in "ready". "Elimina tutto" lo riporta a "ready".
@@ -458,8 +536,12 @@ R21 Calcolatrice orari (INDIPENDENTE dalle giornate)
 - Richieste IRIS non ancora approvate non compaiono nel PDF: vanno
   inserite a mano come giustificativi.
 - L'uscita prevista di IRIS (cartellino web) può differire: da indagare.
-- Ordine RECPB / regola R17: la soglia 07:12 della parte eccedente si
-  calcola dopo aver sottratto i RECPB.
+- Ordine RECPB / regola R17: la soglia (dovuto giornaliero) della parte
+  eccedente si calcola dopo aver sottratto i RECPB.
+- Un festivo infrasettimanale non ancora importato ha il dovuto
+  dell'orario settimanale finché non si importa il mese da IRIS.
+- Saldo del mese (R29): un mese mai importato né compilato risulta in
+  debito pieno per tutti i giorni lavorativi passati.
 - Dopo l'inserimento il focus va sul pulsante "Inserisci" (disabilitato).
 - Uso da telefono: non ottimizzato (rimandato).
 ```
