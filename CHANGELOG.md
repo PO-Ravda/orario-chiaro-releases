@@ -1,5 +1,28 @@
 # Novità di Orario chiaro
 
+## 1.2.0 (16/12/2026)
+
+### Trasferte
+- Nuovo giustificativo **TOREV** (trasferta, viaggio), solo a intervallo:
+  non conta come lavoro né come copertura del dovuto, ma nella fascia
+  09:00–12:00 giustifica l'assenza, che non va recuperata.
+- **TRASA** è ora indicato come servizio attivo della trasferta. TRASA e
+  TOREV coprono le timbrature per servizio; avviso se c'è un TOREV senza
+  TRASA.
+- Nella Quadratura cartellino il blocco Trasferte comprende TRASA e TOREV.
+
+### Giornate intere
+- Con un giustificativo a giornata intera il totale è sempre 07:12.
+- **Lavoro agile (LA)**: i giustificativi nella fascia 9-12 coprono solo la
+  reperibilità e non generano straordinari; quelli fuori fascia o a durata
+  non servono e chiedono conferma; recuperi (RECPB) e trasferte non sono
+  ammessi.
+- **FERIE, RCOMS e MVISM a giornata intera** non ammettono altri istituti
+  nello stesso giorno.
+- Le timbrature in una giornata intera non vengono conteggiate e sono
+  segnalate; i casi non ammessi arrivati da IRIS compaiono tra gli "Ancora
+  scoperti" della Quadratura.
+
 ## 1.1.0 (16/12/2026)
 
 ### Novità

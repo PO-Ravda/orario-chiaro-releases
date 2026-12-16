@@ -127,7 +127,7 @@
      - + giustificativi a intervallo che coprono tempo (solo la parte non
        già lavorata), con la regola R17 per la parte fuori 9-12.
      - + giustificativi a durata (con R17).
-     - + 07:12 per ogni giustificativo a giornata intera.
+     - Con un giustificativo a giornata intera il totale è 07:12 (R28).
      - - RECPB (durata o lunghezza dell'intervallo).
      - L'entrata aperta non contribuisce. Minimo 00:00.
 
@@ -135,6 +135,8 @@
      - Parte della fascia 09:00-12:00 non coperta da lavoro, TRASA,
        giustificativi a intervallo o presenza in corso (entrata aperta).
      - I giustificativi a DURATA non riducono le assenze 9-12.
+     - TOREV (viaggio di trasferta) nella fascia giustifica l'assenza, che
+       non va recuperata, pur senza contare come lavoro.
      - Comprende ritardo, uscite con rientro, uscita anticipata.
      - 00:00 senza dati o con giustificativo a giornata intera.
 
@@ -245,8 +247,12 @@
      PB     | copre tempo (+)            | intervallo, durata
      RECPB  | toglie tempo (-)           | intervallo, durata
      TRASA  | conta come lavoro          | intervallo (unito alle timbrature)
+            | (trasferta, servizio attivo)
+     TOREV  | non conta come lavoro né   | intervallo
+            | come copertura; giustifica |
+            | le assenze 9-12 (viaggio)  |
      FERIE  | copre tempo (+), min 02:00 | intervallo, durata, giornata
-     LA     | giornata intera = 07:12    | giornata
+     LA     | giornata intera = 07:12    | giornata (regole: R28)
      RCOMS  | copre tempo (+)            | intervallo, durata, giornata
      MVISM  | copre tempo (+)            | intervallo, durata, giornata
      - Codici diversi importati da IRIS: trattati come copertura di tempo,
@@ -267,7 +273,8 @@
  R18 Avvisi (sotto il riepilogo; puntino rosso nel calendario)
      - Timbrature sbilanciate.
      - Codice non gestito; FERIE sotto le 02:00; giustificativo eccedente.
-     - Giornata intera insieme ad altre voci.
+     - Giornate intere (R28): timbrature non conteggiate, istituti non
+       ammessi o non necessari, più giornate intere.
      - Trasferte (R23): servizio non coperto da TRASA; timbratura normale
        dentro un TRASA.
      - Solo giorni passati: totale sotto 06:00 ("serve un giustificativo di
@@ -298,6 +305,29 @@
        passa il filtro, l'utente controlla l'anteprima.
      - Pulsante "Crea esempio dagli appunti" o Ctrl+V nel riquadro
        tratteggiato; "Copia per Claude" sostituisce gli appunti.
+
+ R28 Giornate intere (GG:LA, GG:FERIE, GG:RCOMS, GG:MVISM)
+     - Totale sempre 07:12, una sola volta anche con più giornate intere
+       (avviso). Assenze 9-12 = 0, straordinari = 0.
+     - Lavoro agile (LA):
+         giustificativi a intervallo dentro 09:00-12:00 (PB, RCOMS, MVISM,
+           FERIE...) coprono solo la reperibilità: effetto +00:00
+           "copre la reperibilità 9-12", nessuno straordinario;
+         giustificativi fuori fascia o a durata: non necessari. Inserimento
+           a mano con conferma ("Inserire comunque?"); se presenti, effetto
+           +00:00 "non necessario" e avviso;
+         RECPB, TRASA, TOREV: non ammessi. Inserimento a mano bloccato;
+           se arrivano da IRIS effetto +00:00 "non ammesso" e avviso.
+     - FERIE, RCOMS, MVISM a giornata intera: nessun altro istituto nello
+       stesso giorno (inserimento bloccato; da IRIS: non conteggiato con
+       avviso). Aggiungere una di queste giornate intere quando ci sono già
+       altri giustificativi è bloccato; aggiungere LA è bloccato solo se ci
+       sono RECPB o trasferte.
+     - Timbrature in una giornata intera: non conteggiate, avviso.
+     - Questi avvisi compaiono anche tra gli "Ancora scoperti" della
+       Quadratura (campo quad degli avvisi).
+     - RCOMS e MVISM a ore (intervallo o durata) restano giustificativi
+       normali (R16, R17).
 
  R27 Versioni e conversione dei salvataggi
      - APP_VERSION (es. "1.1.0") = versione dell'applicazione: è mostrata
@@ -394,18 +424,24 @@
        valore): si toglie la spunta o si annulla la correzione.
 
  R23 Trasferte e timbrature per servizio
+     - Una trasferta è composta da TRASA (servizio attivo, conta come
+       lavoro) e TOREV (viaggio, non conta come lavoro: R16, R7).
      - Le timbrature per servizio (IRIS "-3") sono informative: nei calcoli
        contano come le altre. Senza TRASA il tempo fuori sede non è
        lavorato (il buco in fascia 9-12 resta un'assenza). Con il TRASA,
        trasferta e lavoro timbrato si uniscono senza doppi conteggi: la
        trasferta prevale (R6).
      - Avvisi (R18):
-       a) timbratura per servizio che non cade in nessun TRASA, estremi
-          compresi: "... non coperta da trasferta: inserisci il TRASA";
+       a) timbratura per servizio che non cade in nessuna trasferta (TRASA
+          o TOREV), estremi compresi: "... non coperta da trasferta:
+          inserisci il TRASA";
           se l'altra timbratura dell'intervallo è normale si aggiunge
           "verifica le timbrature in IRIS";
-       b) timbratura normale strettamente dentro un TRASA:
-          "... dentro la trasferta HH:MM-HH:MM: sovrapposizione parziale".
+       b) timbratura normale strettamente dentro un TRASA o un TOREV:
+          "... dentro la trasferta HH:MM-HH:MM: sovrapposizione parziale";
+       c) TOREV senza TRASA nella giornata: "TOREV senza TRASA: manca il
+          servizio attivo della trasferta".
+     - Quadratura: TRASA e TOREV nel blocco Trasferte, con il tipo.
      - Sui dati reali (07/07, 21/07, 06/08, 26/08, 01/12) nessun avviso;
        il 10/12 (U 15:36 per servizio senza TRASA) è segnalato.
 
@@ -480,6 +516,7 @@
  - Input: normalizeTimeInput, setupTimeInput, onDueInput, onDueBlur, resetDue.
  - Timbrature: addStamp, removeStamp, openEdit, confirmEdit, closeEdit,
    clearAll, updateAddButton, hasDuplicateStamp, selectedStampDirection.
+ - Giornate intere (R28): LA_FORBIDDEN, fullDayInfo, fullDayRule.
  - Giustificativi: openJust, refreshJustKinds, confirmJust, closeJust,
    removeJust, justTimeText.
  - Vista: render, originCell, actionsCell, renderCalendar, moveCalendar,
@@ -656,6 +693,16 @@
                copia di riserva e rifiuto dei file più recenti; versione
                mostrata accanto al titolo, nella scheda del browser e in
                fondo alla pagina (R27).
+ - 2026-12-16  M8: nuovo giustificativo TOREV (trasferta, viaggio): solo
+               intervallo, non conta come lavoro, giustifica le assenze
+               9-12, copre le timbrature per servizio; avviso se manca il
+               TRASA; nel blocco Trasferte della Quadratura.
+ - 2026-12-16  M9 (versione 1.2.0): regole delle giornate intere (R28):
+               totale 07:12; in LA i giustificativi nella fascia 9-12 coprono
+               solo la reperibilità, quelli fuori fascia o a durata chiedono
+               conferma, RECPB e trasferte vietati; FERIE, RCOMS e MVISM a
+               giornata intera non ammettono altri istituti; timbrature non
+               conteggiate.
 ================================================================================
 -->
 <html lang="it">
@@ -1450,7 +1497,8 @@
         <select id="justCode">
           <option value="PB">PB — Permesso breve</option>
           <option value="RECPB">RECPB — Recupero permesso breve</option>
-          <option value="TRASA">TRASA — Trasferta</option>
+          <option value="TRASA">TRASA — Trasferta, servizio attivo</option>
+          <option value="TOREV">TOREV — Trasferta, viaggio</option>
           <option value="FERIE">FERIE — Ferie</option>
           <option value="LA">LA — Lavoro agile</option>
           <option value="RCOMS">RCOMS — Recupero compensativo</option>
@@ -1517,7 +1565,7 @@ const DAY_END = 24 * 60;
  * da aumentare SOLO se cambia la struttura, aggiungendo un convertitore in
  * DATA_MIGRATIONS. Il campo "version" del salvataggio è il formato.
  */
-const APP_VERSION = "1.1.0";
+const APP_VERSION = "1.2.0";
 const DATA_FORMAT = 1;
 
 const STORAGE_KEY = "ravda-timbrature-dati-v1";
@@ -1526,14 +1574,17 @@ const STORAGE_FLAG = "ravda-timbrature-salvataggio-automatico";
 /*
  * Tipi di giustificativo (R16).
  * effect: "cover" = copre tempo (si somma), "work" = conta come lavoro
- * (unito alle timbrature), "subtract" = toglie tempo (RECPB).
+ * (unito alle timbrature), "subtract" = toglie tempo (RECPB), "travel" =
+ * viaggio di trasferta (TOREV): non conta come lavoro né come copertura,
+ * giustifica solo le assenze nella fascia 9-12 (R16, R23).
  * kinds: forme ammesse ("interval" = dalle/alle, "duration" = durata,
  * "day" = giornata intera).
  */
 const JUST_TYPES = {
   PB:    { label: "Permesso breve",              effect: "cover",    kinds: ["interval", "duration"],        color: "#7b3fa0" },
   RECPB: { label: "Recupero permesso breve",     effect: "subtract", kinds: ["interval", "duration"],        color: "#b4530b" },
-  TRASA: { label: "Trasferta",                   effect: "work",     kinds: ["interval"],                    color: "#0f7d7a" },
+  TRASA: { label: "Trasferta · servizio attivo", effect: "work",     kinds: ["interval"],                    color: "#0f7d7a" },
+  TOREV: { label: "Trasferta · viaggio",         effect: "travel",   kinds: ["interval"],                    color: "#4e7d8c" },
   FERIE: { label: "Ferie",                       effect: "cover",    kinds: ["interval", "duration", "day"], color: "#2e7d32", min: 120 },
   LA:    { label: "Lavoro agile",                effect: "cover",    kinds: ["day"],                         color: "#3949ab" },
   RCOMS: { label: "Recupero compensativo",       effect: "cover",    kinds: ["interval", "duration", "day"], color: "#6d4c41" },
@@ -1944,6 +1995,8 @@ function analyzeDay(day) {
   const ggJusts = justs.filter(j => j.kind === "day");
   const workJusts = justs.filter(j => j.kind === "interval" && justType(j.code).effect === "work");
   const coverIvJusts = justs.filter(j => j.kind === "interval" && justType(j.code).effect === "cover");
+  const travelJusts = justs.filter(j => j.kind === "interval" && justType(j.code).effect === "travel");
+  const travelIv = unionIv(travelJusts.map(j => [j.start, j.end]));
   const coverDurJusts = justs.filter(j => j.kind === "duration" && justType(j.code).effect === "cover");
   const subJusts = justs.filter(j => justType(j.code).effect === "subtract");
 
@@ -2018,8 +2071,27 @@ function analyzeDay(day) {
   for (const j of subJusts) {
     effects.set(j.id, { minutes: -(j.kind === "interval" ? j.end - j.start : (j.minutes || 0)), excess: 0 });
   }
+  for (const j of travelJusts) effects.set(j.id, { minutes: 0, excess: 0, note: "viaggio" });
 
-  const total = Math.max(0, base + allocated);
+  let total = Math.max(0, base + allocated);
+
+  /*
+   * Giornata intera (R28): totale sempre 07:12; timbrature e altri
+   * giustificativi non contano (nel lavoro agile quelli nella fascia 9-12
+   * coprono solo la reperibilità).
+   */
+  if (ggJusts.length) {
+    total = DEFAULT_DUE;
+    const info = fullDayInfo(justs);
+    for (const j of justs) {
+      if (j.kind === "day") {
+        effects.set(j.id, j === ggJusts[0] ? { minutes: DEFAULT_DUE, excess: 0 }
+          : { minutes: 0, excess: 0, note: "giornata già coperta" });
+      } else {
+        effects.set(j.id, { minutes: 0, excess: 0, note: fullDayRule(info, j).note });
+      }
+    }
+  }
 
   /* Ore nette per coppia di timbrature (tabella). */
   const intervals = pairs.map(p => {
@@ -2036,12 +2108,13 @@ function analyzeDay(day) {
 
   /*
    * Assenze fascia 9-12 (R7): parte della fascia non coperta da lavoro,
-   * trasferte, giustificativi a intervallo o presenza in corso.
+   * trasferte (anche il viaggio TOREV), giustificativi a intervallo o
+   * presenza in corso.
    * openTime: presenza ipotizzata da quell'orario in poi.
    */
   const windowAbsWith = openTime => {
     if (!hasContent || ggJusts.length) return 0;
-    const presence = unionIv([...workIv, ...coverOnly,
+    const presence = unionIv([...workIv, ...coverOnly, ...travelIv,
       ...(openTime !== null && openTime !== undefined ? [[openTime, DAY_END]] : [])]);
     return Math.max(0, (MANDATORY_WINDOW_END - MANDATORY_WINDOW_START) -
       overlapIv(presence, MANDATORY_WINDOW_START, MANDATORY_WINDOW_END));
@@ -2053,6 +2126,53 @@ function analyzeDay(day) {
     openDeduction, lunch, workIv, coverOnly, justs, ggJusts, effects, total,
     windowAbs, windowAbsWith, hasContent
   };
+}
+
+/* ================================================================== */
+/*  GIORNATE INTERE (R28)                                              */
+/* ================================================================== */
+
+const LA_FORBIDDEN = ["RECPB", "TRASA", "TOREV"];
+
+/* Giornate intere presenti in un elenco di giustificativi. */
+function fullDayInfo(justs) {
+  const gg = justs.filter(j => j.kind === "day");
+  return {
+    gg,
+    la: gg.some(j => j.code === "LA"),
+    other: gg.some(j => j.code !== "LA"),
+    codes: gg.map(j => j.code).join(", ")
+  };
+}
+
+/*
+ * Ammissibilità di un giustificativo (non a giornata intera) in una
+ * giornata intera. Restituisce null se non c'è giornata intera, altrimenti
+ * { status: "ok" | "confirm" | "block", reason, note }.
+ *  - FERIE, RCOMS, MVISM a giornata intera: nessun altro istituto (block).
+ *  - LA: RECPB e trasferte vietati (block); giustificativi a durata o fuori
+ *    dalla fascia 09:00-12:00 non necessari (confirm); dentro la fascia
+ *    coprono la reperibilità (ok).
+ */
+function fullDayRule(info, j) {
+  if (!info.gg.length || j.kind === "day") return null;
+  if (info.other) {
+    return { status: "block", note: "non ammesso",
+      reason: "una giornata intera di " + info.codes + " non ammette altri istituti nello stesso giorno" };
+  }
+  if (LA_FORBIDDEN.includes(j.code)) {
+    return { status: "block", note: "non ammesso",
+      reason: "in una giornata di lavoro agile non sono ammessi recuperi né trasferte" };
+  }
+  if (j.kind === "duration") {
+    return { status: "confirm", note: "non necessario",
+      reason: "in lavoro agile i giustificativi servono solo per la fascia 09:00–12:00: indica l'intervallo dalle/alle" };
+  }
+  if (j.start < MANDATORY_WINDOW_START || j.end > MANDATORY_WINDOW_END) {
+    return { status: "confirm", note: "non necessario",
+      reason: "in lavoro agile l'orario si organizza liberamente: fuori dalla fascia 09:00–12:00 non servono giustificativi" };
+  }
+  return { status: "ok", note: "copre la reperibilità 9-12" };
 }
 
 /* Ore mancanti al dovuto del giorno (R8). */
@@ -2138,10 +2258,15 @@ function dayWarnings(a) {
   /*
    * Trasferte e timbrature per servizio (R23): la trasferta prevale nei
    * calcoli; qui si segnalano le situazioni strane.
-   * a) timbratura per servizio non coperta da nessun TRASA (estremi compresi);
-   * b) timbratura normale strettamente dentro un TRASA.
+   * a) timbratura per servizio non coperta da nessuna trasferta (TRASA o
+   *    TOREV, estremi compresi);
+   * b) timbratura normale strettamente dentro una trasferta;
+   * c) TOREV senza TRASA nella giornata (manca il servizio attivo).
    */
-  const trasa = a.justs.filter(j => j.code === "TRASA" && j.kind === "interval");
+  const trasa = a.justs.filter(j => (j.code === "TRASA" || j.code === "TOREV") && j.kind === "interval");
+  if (a.justs.some(j => j.code === "TOREV") && !a.justs.some(j => j.code === "TRASA")) {
+    list.push({ level: "warn", text: "TOREV senza TRASA: manca il servizio attivo della trasferta." });
+  }
   const dirName = s => (s.direction === "E" ? "Entrata" : "Uscita");
   a.ordered.forEach((st, i) => {
     if (st.service) {
@@ -2163,9 +2288,24 @@ function dayWarnings(a) {
     }
   });
 
-  if (a.ggJusts.length && (hasStamps || a.justs.length > a.ggJusts.length)) {
-    list.push({ level: "warn", text: "Giornata intera (" + a.ggJusts.map(j => j.code).join(", ") +
-      ") insieme ad altre timbrature o giustificativi." });
+  /* Giornate intere (R28) */
+  if (a.ggJusts.length) {
+    const info = fullDayInfo(a.justs);
+    const label = info.la && !info.other ? "lavoro agile (LA)" : info.codes;
+    if (a.ggJusts.length > 1) {
+      list.push({ level: "warn", quad: true, text: "Più giornate intere nello stesso giorno (" + info.codes +
+        "): conteggiate una sola volta, 07:12." });
+    }
+    if (hasStamps) {
+      list.push({ level: "warn", quad: true, text: "Timbrature in una giornata di " + label +
+        ": non conteggiate, la giornata è già coperta." });
+    }
+    for (const j of a.justs) {
+      const r = fullDayRule(info, j);
+      if (!r || r.status === "ok") continue;
+      list.push({ level: "warn", quad: true, text: j.code + " " + justTimeText(j) + ": " +
+        (r.status === "block" ? "non ammesso, " : "non necessario, ") + r.reason + "." });
+    }
   }
 
   if (isPast && a.hasContent && !a.ggJusts.length && day.due > 0) {
@@ -2705,12 +2845,12 @@ function quadItems(y, m) {
     for (const op of localOps(day)) {
       const row = { key, day, op, sent: (day.sent || {})[op.key] || null };
       if (op.kind === "S") timbrature.push(row);
-      else if ((op.cur || op.orig).code === "TRASA") trasferte.push(row);
+      else if (["TRASA", "TOREV"].includes((op.cur || op.orig).code)) trasferte.push(row);
       else giustificativi.push(row);
     }
     if (dayHasContent(day)) {
       for (const w of dayWarnings(analyzeDay(day))) {
-        if (/Sotto le 06:00|Assenze nella fascia 9-12 non giustificate|per servizio .* non coperta da trasferta/.test(w.text)) {
+        if (w.quad || /Sotto le 06:00|Assenze nella fascia 9-12 non giustificate|per servizio .* non coperta da trasferta/.test(w.text)) {
           scoperti.push({ key, text: w.text });
         }
       }
@@ -2814,11 +2954,12 @@ function renderQuad() {
   const body = $("quadBody");
   body.innerHTML = "";
 
-  body.appendChild(quadBlock("Trasferte (TRASA)", q.trasferte.length, ["Giorno", "Dalle – alle", "Azione in IRIS", ""],
+  body.appendChild(quadBlock("Trasferte (TRASA servizio attivo, TOREV viaggio)", q.trasferte.length,
+    ["Giorno", "Tipo", "Dalle – alle", "Azione in IRIS", ""],
     q.trasferte, r => {
       const a = actionInfo(r.op);
       const when = r.op.type === "mod" ? justForm(r.op.orig) + " → " + justForm(r.op.cur) : justForm(r.op.cur || r.op.orig);
-      return [td(dayShort(r.key)), td(when), td(a.text, a.cls), sentCell(r)];
+      return [td(dayShort(r.key)), td((r.op.cur || r.op.orig).code), td(when), td(a.text, a.cls), sentCell(r)];
     }));
 
   body.appendChild(quadBlock("Giustificativi", q.giustificativi.length, ["Giorno", "Tipo", "Forma", "Azione in IRIS", ""],
@@ -2853,7 +2994,7 @@ function quadText() {
     for (const r of rows) lines.push("- " + fmt(r));
     lines.push("");
   };
-  section("Trasferte", q.trasferte, r => dayShort(r.key) + " TRASA " +
+  section("Trasferte", q.trasferte, r => dayShort(r.key) + " " + (r.op.cur || r.op.orig).code + " " +
     (r.op.type === "mod" ? justForm(r.op.orig) + " → " + justForm(r.op.cur) : justForm(r.op.cur || r.op.orig)) +
     " · " + actionInfo(r.op).text + sentTxt(r));
   section("Giustificativi", q.giustificativi, r => dayShort(r.key) + " " + opMovement(r.op) + " · " + actionInfo(r.op).text + sentTxt(r));
@@ -3358,7 +3499,8 @@ function refreshJustKinds() {
   $("justIntervalFields").hidden = current !== "interval";
   $("justDurationFields").hidden = current !== "duration";
   $("justHint").textContent = t.label + (t.min ? " · minimo " + formatMinutes(t.min) : "") +
-    (t.effect === "subtract" ? " · toglie tempo dal totale" : t.effect === "work" ? " · conta come lavoro" : "");
+    (t.effect === "subtract" ? " · toglie tempo dal totale" : t.effect === "work" ? " · conta come lavoro"
+      : t.effect === "travel" ? " · non conta come lavoro, giustifica le assenze 9-12" : "");
 }
 
 function openJust(id = null) {
@@ -3420,6 +3562,37 @@ function confirmJust() {
   }
 
   const day = getDay();
+
+  /* Giornate intere (R28): controlli prima di inserire o modificare. */
+  const others = day.justs.filter(x => x.id !== editingJustId);
+  if (kind === "day") {
+    const existingGG = others.filter(x => x.kind === "day");
+    if (existingGG.length) {
+      $("justError").textContent = "C'è già una giornata intera (" + existingGG.map(x => x.code).join(", ") + ") in questo giorno.";
+      return;
+    }
+    if (code !== "LA" && others.length) {
+      $("justError").textContent = "Una giornata intera di " + code +
+        " non ammette altri istituti nello stesso giorno: rimuovi prima gli altri giustificativi.";
+      return;
+    }
+    if (code === "LA" && others.some(x => LA_FORBIDDEN.includes(x.code))) {
+      $("justError").textContent = "In una giornata di lavoro agile non sono ammessi recuperi né trasferte: rimuovili prima.";
+      return;
+    }
+  } else {
+    const rule = fullDayRule(fullDayInfo(others), data);
+    if (rule && rule.status === "block") {
+      $("justError").textContent = rule.reason.charAt(0).toUpperCase() + rule.reason.slice(1) + ".";
+      return;
+    }
+    if (rule && rule.status === "confirm" &&
+        !confirm("Giornata in lavoro agile\n\n" + rule.reason.charAt(0).toUpperCase() + rule.reason.slice(1) +
+          ".\n\nInserire comunque " + code + " " + justTimeText(data) + "?")) {
+      return;
+    }
+  }
+
   if (editingJustId !== null) {
     const j = day.justs.find(x => x.id === editingJustId);
     if (j) {
@@ -3611,6 +3784,12 @@ function render(a) {
       const eff = effects.get(j.id) || { minutes: 0, excess: 0 };
       effCell.textContent = signedText(eff.minutes);
       effCell.className = "effect";
+      if (eff.note) {
+        const note = document.createElement("span");
+        note.className = "deduction-note";
+        note.textContent = "· " + eff.note;
+        effCell.appendChild(note);
+      }
       if (eff.excess > 0) {
         const note = document.createElement("span");
         note.className = "excess-note";
@@ -4053,7 +4232,7 @@ const IRIS_WORDS = new Set((
   "lun mar mer gio ven sab dom " +
   "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre " +
   "novembre dicembre gen feb apr mag giu lug ago set ott nov dic " +
-  "lu ma me gi ve sa do gg unic nl pb recpb trasa rcoms mvism rca vuoto sequenza " +
+  "lu ma me gi ve sa do gg unic nl pb recpb trasa torev rcoms mvism rca vuoto sequenza " +
   "rilevazione neg str dovute rese liquidato fasce cod res resid fruito comp corr " +
   "prec ass compensativi addebitati recuperare viaggio compensabili maggiorato ind lav"
 ).split(/\s+/));

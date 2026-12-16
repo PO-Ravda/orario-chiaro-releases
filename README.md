@@ -12,7 +12,7 @@ l'elenco dei movimenti da richiedere per mettere in quadratura il cartellino.
 È un **unico file HTML** (`index.html`), senza installazione e senza
 connessione a server: si apre con qualsiasi browser, anche dal disco.
 
-**Versione attuale: 1.1.0**. Novità e storico in [`CHANGELOG.md`](CHANGELOG.md).
+**Versione attuale: 1.2.0**. Novità e storico in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Come iniziare
 
@@ -45,8 +45,10 @@ i giorni che contiene.
 - Scegli il giorno nel **calendario**: i puntini indicano i giorni da IRIS
   (blu), con modifiche da inserire (arancione), con richieste in attesa
   (viola) e da controllare (rosso).
-- Inserisci o correggi **timbrature** e **giustificativi** (PB, RECPB, TRASA,
-  FERIE, LA, RCOMS, MVISM). Ogni voce mostra il suo stato: **IRIS**,
+- Inserisci o correggi **timbrature** e **giustificativi** (PB, RECPB,
+  TRASA e TOREV per le trasferte, FERIE, LA, RCOMS, MVISM). Nelle giornate
+  intere (lavoro agile, ferie…) la pagina controlla quali altri istituti
+  sono ammessi. Ogni voce mostra il suo stato: **IRIS**,
   **da inserire** in IRIS o **in attesa** di autorizzazione.
 - Il **riepilogo** mostra totale ore (con il confronto "IRIS: 07:14 ✓"),
   assenze 9-12, ore mancanti, straordinari, uscita prevista e uscita minima

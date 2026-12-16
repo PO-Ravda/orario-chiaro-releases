@@ -1,6 +1,6 @@
 # Orario chiaro: regole di calcolo
 
-Estratto della documentazione tecnica contenuta in testa a `index.html` (versione 1.1.0).
+Estratto della documentazione tecnica contenuta in testa a `index.html` (versione 1.2.0).
 Il testo è scritto per essere letto anche da un assistente AI: allegando `index.html` a una richiesta di modifica si fornisce tutto il contesto.
 
 ## 1. Scopo
@@ -103,7 +103,7 @@ R6  Totale ore di lavoro (come "H lav." di IRIS)
     - + giustificativi a intervallo che coprono tempo (solo la parte non
       già lavorata), con la regola R17 per la parte fuori 9-12.
     - + giustificativi a durata (con R17).
-    - + 07:12 per ogni giustificativo a giornata intera.
+    - Con un giustificativo a giornata intera il totale è 07:12 (R28).
     - - RECPB (durata o lunghezza dell'intervallo).
     - L'entrata aperta non contribuisce. Minimo 00:00.
 
@@ -111,6 +111,8 @@ R7  Assenze fascia 9-12
     - Parte della fascia 09:00-12:00 non coperta da lavoro, TRASA,
       giustificativi a intervallo o presenza in corso (entrata aperta).
     - I giustificativi a DURATA non riducono le assenze 9-12.
+    - TOREV (viaggio di trasferta) nella fascia giustifica l'assenza, che
+      non va recuperata, pur senza contare come lavoro.
     - Comprende ritardo, uscite con rientro, uscita anticipata.
     - 00:00 senza dati o con giustificativo a giornata intera.
 
@@ -221,8 +223,12 @@ R16 Giustificativi
     PB     | copre tempo (+)            | intervallo, durata
     RECPB  | toglie tempo (-)           | intervallo, durata
     TRASA  | conta come lavoro          | intervallo (unito alle timbrature)
+           | (trasferta, servizio attivo)
+    TOREV  | non conta come lavoro né   | intervallo
+           | come copertura; giustifica |
+           | le assenze 9-12 (viaggio)  |
     FERIE  | copre tempo (+), min 02:00 | intervallo, durata, giornata
-    LA     | giornata intera = 07:12    | giornata
+    LA     | giornata intera = 07:12    | giornata (regole: R28)
     RCOMS  | copre tempo (+)            | intervallo, durata, giornata
     MVISM  | copre tempo (+)            | intervallo, durata, giornata
     - Codici diversi importati da IRIS: trattati come copertura di tempo,
@@ -243,7 +249,8 @@ R17 Regola anti-straordinario sui giustificativi
 R18 Avvisi (sotto il riepilogo; puntino rosso nel calendario)
     - Timbrature sbilanciate.
     - Codice non gestito; FERIE sotto le 02:00; giustificativo eccedente.
-    - Giornata intera insieme ad altre voci.
+    - Giornate intere (R28): timbrature non conteggiate, istituti non
+      ammessi o non necessari, più giornate intere.
     - Trasferte (R23): servizio non coperto da TRASA; timbratura normale
       dentro un TRASA.
     - Solo giorni passati: totale sotto 06:00 ("serve un giustificativo di
@@ -274,6 +281,29 @@ R20 Strumenti · esempio filtrato (sezione richiudibile in fondo)
       passa il filtro, l'utente controlla l'anteprima.
     - Pulsante "Crea esempio dagli appunti" o Ctrl+V nel riquadro
       tratteggiato; "Copia per Claude" sostituisce gli appunti.
+
+R28 Giornate intere (GG:LA, GG:FERIE, GG:RCOMS, GG:MVISM)
+    - Totale sempre 07:12, una sola volta anche con più giornate intere
+      (avviso). Assenze 9-12 = 0, straordinari = 0.
+    - Lavoro agile (LA):
+        giustificativi a intervallo dentro 09:00-12:00 (PB, RCOMS, MVISM,
+          FERIE...) coprono solo la reperibilità: effetto +00:00
+          "copre la reperibilità 9-12", nessuno straordinario;
+        giustificativi fuori fascia o a durata: non necessari. Inserimento
+          a mano con conferma ("Inserire comunque?"); se presenti, effetto
+          +00:00 "non necessario" e avviso;
+        RECPB, TRASA, TOREV: non ammessi. Inserimento a mano bloccato;
+          se arrivano da IRIS effetto +00:00 "non ammesso" e avviso.
+    - FERIE, RCOMS, MVISM a giornata intera: nessun altro istituto nello
+      stesso giorno (inserimento bloccato; da IRIS: non conteggiato con
+      avviso). Aggiungere una di queste giornate intere quando ci sono già
+      altri giustificativi è bloccato; aggiungere LA è bloccato solo se ci
+      sono RECPB o trasferte.
+    - Timbrature in una giornata intera: non conteggiate, avviso.
+    - Questi avvisi compaiono anche tra gli "Ancora scoperti" della
+      Quadratura (campo quad degli avvisi).
+    - RCOMS e MVISM a ore (intervallo o durata) restano giustificativi
+      normali (R16, R17).
 
 R27 Versioni e conversione dei salvataggi
     - APP_VERSION (es. "1.1.0") = versione dell'applicazione: è mostrata
@@ -370,18 +400,24 @@ R24 Stati delle voci e riconciliazione con IRIS
       valore): si toglie la spunta o si annulla la correzione.
 
 R23 Trasferte e timbrature per servizio
+    - Una trasferta è composta da TRASA (servizio attivo, conta come
+      lavoro) e TOREV (viaggio, non conta come lavoro: R16, R7).
     - Le timbrature per servizio (IRIS "-3") sono informative: nei calcoli
       contano come le altre. Senza TRASA il tempo fuori sede non è
       lavorato (il buco in fascia 9-12 resta un'assenza). Con il TRASA,
       trasferta e lavoro timbrato si uniscono senza doppi conteggi: la
       trasferta prevale (R6).
     - Avvisi (R18):
-      a) timbratura per servizio che non cade in nessun TRASA, estremi
-         compresi: "... non coperta da trasferta: inserisci il TRASA";
+      a) timbratura per servizio che non cade in nessuna trasferta (TRASA
+         o TOREV), estremi compresi: "... non coperta da trasferta:
+         inserisci il TRASA";
          se l'altra timbratura dell'intervallo è normale si aggiunge
          "verifica le timbrature in IRIS";
-      b) timbratura normale strettamente dentro un TRASA:
-         "... dentro la trasferta HH:MM-HH:MM: sovrapposizione parziale".
+      b) timbratura normale strettamente dentro un TRASA o un TOREV:
+         "... dentro la trasferta HH:MM-HH:MM: sovrapposizione parziale";
+      c) TOREV senza TRASA nella giornata: "TOREV senza TRASA: manca il
+         servizio attivo della trasferta".
+    - Quadratura: TRASA e TOREV nel blocco Trasferte, con il tipo.
     - Sui dati reali (07/07, 21/07, 06/08, 26/08, 01/12) nessun avviso;
       il 10/12 (U 15:36 per servizio senza TRASA) è segnalato.
 
