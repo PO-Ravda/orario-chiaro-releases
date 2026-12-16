@@ -13,7 +13,7 @@ l'elenco dei movimenti da richiedere per mettere in quadratura il cartellino.
 È un **unico file HTML** (`index.html`), senza installazione e senza
 connessione a server: si apre con qualsiasi browser, anche dal disco.
 
-**Versione attuale: 2.0.0**. Novità e storico in [`CHANGELOG.md`](CHANGELOG.md).
+**Versione attuale: 2.0.1**. Novità e storico in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Come iniziare
 

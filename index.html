@@ -358,7 +358,9 @@
        altrimenti è incompleto ed escluso. Giorni futuri esclusi.
      - Giorni errati, esclusi (isErrorDay): timbrature sbilanciate, entrata
        senza uscita in un giorno passato, "timbrature non in sequenza" di
-       IRIS. I giorni con "sotto le 06:00" o assenze 9-12 contano.
+       IRIS solo se il giorno non è stato corretto nella pagina (corretto =
+       conta la versione locale). I giorni con "sotto le 06:00" o assenze
+       9-12 contano.
      - Note sotto il saldo, se servono: "N giorni da sistemare esclusi",
        "di cui N giorni senza dati". Tooltip "Calcolato fino al ...".
      - Confronto con IRIS solo per i mesi interamente passati: IRIS = "Ore
@@ -730,6 +732,8 @@
      timbratura sbilanciata il 02/12 -> "-42:24", "1 giorno da sistemare
      escluso · di cui 6 giorni senza dati".
  M3  "Ore dovute:" e "Ore rese:" col valore sulla riga successiva.
+ M4  giorno IRIS "non in sequenza" escluso; corretto nella pagina (tolta
+     la timbratura in più) torna a contare con il suo saldo.
 
  D8  dovuto 06:00 (orario settimanale) + FERIE giornata intera -> totale
      06:00, saldo 00:00; stesso con LA e con MD100.
@@ -861,6 +865,9 @@
                esempi per lo sviluppo si anonimizzano a mano.
  - 2026-12-16  M17: le giornate intere (FERIE, LA, RCOMS, MVISM, MD100)
                valgono il dovuto giornaliero invece di 07:12 fisso (R28).
+ - 2026-12-16  M18 (versione 2.0.1): nel saldo del mese un giorno IRIS
+               "non in sequenza" già corretto nella pagina non è più
+               escluso: conta la versione locale (R29).
 ================================================================================
 -->
 <html lang="it">
@@ -1777,7 +1784,7 @@ const DAY_END = 24 * 60;
  * da aumentare SOLO se cambia la struttura, aggiungendo un convertitore in
  * DATA_MIGRATIONS. Il campo "version" del salvataggio è il formato.
  */
-const APP_VERSION = "2.0.0";
+const APP_VERSION = "2.0.1";
 const DATA_FORMAT = 2;
 /* Dalla 2.0.0 si riparte da zero: i formati precedenti non sono convertiti (R27). */
 const MIN_DATA_FORMAT = 2;
@@ -3654,12 +3661,13 @@ function dueMismatch() {
 /*
  * Giornata errata (R29): totale non affidabile. Timbrature sbilanciate,
  * entrata senza uscita in un giorno passato, "timbrature non in sequenza"
- * segnalate da IRIS.
+ * segnalate da IRIS su un giorno NON corretto nella pagina (se è stato
+ * corretto conta la versione locale).
  */
 function isErrorDay(a) {
   if (a.unmatchedExits.size || a.unmatchedEntries.size) return true;
   if (a.openEntry && a.day.key < todayKey()) return true;
-  return !!(a.day.iris && a.day.iris.notes.some(n => /SEQUENZA/i.test(n)));
+  return !!(a.day.iris && !isDayModified(a.day) && a.day.iris.notes.some(n => /SEQUENZA/i.test(n)));
 }
 
 /*

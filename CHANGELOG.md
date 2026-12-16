@@ -1,5 +1,13 @@
 # Novità di Orario chiaro
 
+## 2.0.1 (16/12/2026)
+
+### Correzioni
+- Saldo del mese: un giorno che IRIS segna "timbrature non in sequenza"
+  ma che hai già corretto nella pagina non viene più escluso come "da
+  sistemare": conta con la tua versione. Restano esclusi i giorni non
+  corretti e quelli con timbrature sbilanciate.
+
 ## 2.0.0 (16/12/2026)
 
 ### Attenzione: nuovo formato dei dati

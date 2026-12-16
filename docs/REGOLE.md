@@ -1,6 +1,6 @@
 # Orario chiaro: regole di calcolo
 
-Estratto della documentazione tecnica contenuta in testa a `index.html` (versione 2.0.0).
+Estratto della documentazione tecnica contenuta in testa a `index.html` (versione 2.0.1).
 Il testo è scritto per essere letto anche da un assistente AI: allegando `index.html` a una richiesta di modifica si fornisce tutto il contesto.
 
 ## 1. Scopo
@@ -334,7 +334,9 @@ R29 Saldo del mese (calendario, sotto il nome del mese)
       altrimenti è incompleto ed escluso. Giorni futuri esclusi.
     - Giorni errati, esclusi (isErrorDay): timbrature sbilanciate, entrata
       senza uscita in un giorno passato, "timbrature non in sequenza" di
-      IRIS. I giorni con "sotto le 06:00" o assenze 9-12 contano.
+      IRIS solo se il giorno non è stato corretto nella pagina (corretto =
+      conta la versione locale). I giorni con "sotto le 06:00" o assenze
+      9-12 contano.
     - Note sotto il saldo, se servono: "N giorni da sistemare esclusi",
       "di cui N giorni senza dati". Tooltip "Calcolato fino al ...".
     - Confronto con IRIS solo per i mesi interamente passati: IRIS = "Ore
