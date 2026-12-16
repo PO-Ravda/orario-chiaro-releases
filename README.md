@@ -1,0 +1,106 @@
+# Orario chiaro
+
+Pagina web per tenere sotto controllo la giornata lavorativa di chi usa
+**IRIS (IrisWEB)** per le presenze: timbrature, giustificativi, ore lavorate,
+assenze nella fascia obbligatoria 09:00–12:00, ore mancanti, straordinari,
+orario di uscita previsto e uscita minima. Importa il cartellino dal PDF
+"Stampa cartellino", confronta i propri calcoli con quelli di IRIS e prepara
+l'elenco dei movimenti da richiedere per mettere in quadratura il cartellino.
+
+![Schermata di Orario chiaro](docs/schermata.png)
+
+È un **unico file HTML** (`index.html`), senza installazione e senza
+connessione a server: si apre con qualsiasi browser, anche dal disco.
+
+**Versione attuale: 1.0.0**. Novità e storico in [`CHANGELOG.md`](CHANGELOG.md).
+
+## Come iniziare
+
+- **Online**: apri la pagina pubblicata con GitHub Pages
+  (<https://po-ravda.github.io/orario-chiaro-releases/>).
+- **Sul tuo computer**: scarica `index.html` dall'ultima
+  [release](https://github.com/PO-Ravda/orario-chiaro-releases/releases/latest)
+  e aprilo con un doppio clic.
+
+In entrambi i casi i dati restano solo nel tuo browser.
+
+## Come si usa
+
+### Importare da IRIS
+
+Il riquadro "Importa da IRIS" guida in quattro passaggi:
+
+1. in IRIS apri **Stampa cartellino** e apri il PDF (anche più mesi);
+2. nel PDF premi **Ctrl+A** (seleziona tutto), poi lascia i tasti;
+3. premi **Ctrl+C** (copia);
+4. torna nella pagina e premi **Importa**.
+
+La prima volta il browser chiede il permesso di leggere gli appunti; in
+Firefox compare un piccolo pulsante "Incolla" da cliccare. Si possono
+importare più mesi, anche in momenti diversi: ogni importazione aggiorna solo
+i giorni che contiene.
+
+### La giornata
+
+- Scegli il giorno nel **calendario**: i puntini indicano i giorni da IRIS
+  (blu), con modifiche da inserire (arancione), con richieste in attesa
+  (viola) e da controllare (rosso).
+- Inserisci o correggi **timbrature** e **giustificativi** (PB, RECPB, TRASA,
+  FERIE, LA, RCOMS, MVISM). Ogni voce mostra il suo stato: **IRIS**,
+  **da inserire** in IRIS o **in attesa** di autorizzazione.
+- Il **riepilogo** mostra totale ore (con il confronto "IRIS: 07:14 ✓"),
+  assenze 9-12, ore mancanti, straordinari, uscita prevista e uscita minima
+  (06:00). Sotto compaiono gli avvisi sulle situazioni da sistemare.
+- La spunta **"Recupera assenze 9-12"** sceglie se le assenze nella fascia
+  obbligatoria saranno coperte da un permesso (spunta tolta) o recuperate in
+  giornata (spunta messa).
+
+### Quadratura cartellino
+
+Il pulsante **"Quadratura cartellino"** elenca, per il mese visualizzato, i
+movimenti da fare in IRIS, divisi in trasferte, giustificativi e timbrature,
+più le situazioni ancora scoperte. Spunta "inviata" quando fai la richiesta:
+la riga sparisce da sola quando una nuova importazione trova il dato in IRIS.
+"Copia elenchi" copia tutto in un testo.
+
+### Reimportare
+
+A ogni nuova importazione le tue correzioni vengono confrontate con IRIS voce
+per voce: quelle accettate tornano dati IRIS, quelle non ancora accettate
+restano. Se IRIS ha cambiato una voce in modo diverso dalla tua correzione,
+una finestra mostra le due versioni e ti chiede quale tenere.
+
+### Salvare
+
+Il salvataggio è facoltativo: automatico nel browser (spunta) e/o su file
+("Salva su file", "Carica da file"). Si salvano solo date, orari, codici e
+totali.
+
+## Regole di calcolo
+
+Le regole complete (ore lavorate, pausa pranzo, fascia 9-12, straordinari,
+uscita prevista, giustificativi, trasferte, stati e riconciliazione) sono in
+[`docs/REGOLE.md`](docs/REGOLE.md) e, in forma completa con struttura del
+codice e casi di test, nel commento in testa a `index.html`.
+
+Le regole riflettono l'orario di lavoro per cui la pagina è nata (dovuto
+giornaliero 07:12, fascia obbligatoria 09:00–12:00, minimo 06:00, pausa
+pranzo di 30 minuti tra le 12:00 e le 14:59): verificale con il tuo ufficio
+del personale prima di farci affidamento.
+
+## Riservatezza
+
+- La pagina lavora solo nel browser: non invia dati a nessun server.
+- Il testo copiato da IRIS contiene nome e matricola: viene letto e scartato
+  subito, non è mai mostrato né salvato.
+- Il salvataggio contiene solo date, orari, codici e totali.
+
+## Avvertenze
+
+Orario chiaro è uno strumento personale e non ufficiale: non è collegato a
+IRIS né al suo produttore, e i suoi calcoli non sostituiscono il cartellino
+ufficiale.
+
+## Licenza
+
+MIT, vedi [`LICENSE`](LICENSE).

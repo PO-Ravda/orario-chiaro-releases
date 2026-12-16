@@ -1,0 +1,4203 @@
+<!DOCTYPE html>
+<!--
+================================================================================
+ ORARIO CHIARO · DOCUMENTAZIONE TECNICA E FUNZIONALE
+================================================================================
+
+ Questo blocco descrive in modo completo scopo, regole di calcolo, struttura
+ del codice, limiti noti e casi di test. È pensato per essere letto da una
+ persona o da un assistente AI prima di qualsiasi modifica: contiene tutto il
+ contesto necessario per scrivere un prompt di modifica.
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 0. ISTRUZIONI PER CHI MODIFICA (PERSONA O AI)
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ - Repository: orario-chiaro (index.html = applicazione; docs/ROADMAP.md =
+   modifiche concordate da realizzare; tests/ = prove automatiche).
+ - Mantenere tutto in un unico file HTML (CSS e JS inclusi), senza librerie
+   esterne e senza build: il file deve funzionare aprendolo nel browser.
+ - Interfaccia e messaggi in italiano.
+ - Internamente gli orari sono SEMPRE minuti dalla mezzanotte (es. 08:30 = 510).
+   La conversione avviene solo in input (parseTime) e in output (formatMinutes).
+ - Modificare solo ciò che viene richiesto; le regole della sezione 3 sono
+   requisiti concordati con l'utente, non vanno cambiate di propria iniziativa.
+ - Se una regola cambia: aggiornare la sezione 3, i casi di test (sezione 7)
+   e aggiungere una riga allo storico (sezione 8).
+ - Dopo ogni modifica verificare tutti i casi di test della sezione 7.
+ - Nei commenti HTML non usare due trattini consecutivi.
+ - Riservatezza: il testo copiato da IRIS contiene dati personali (nome,
+   matricola). Non va mai inserito nella pagina, salvato o registrato:
+   si conservano solo date, orari, codici e totali.
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 1. SCOPO
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ Pagina per gestire le giornate lavorative di un dipendente della Regione
+ Valle d'Aosta: timbrature e giustificativi inseriti a mano o importati da
+ IRIS (IrisWEB, applicativo presenze), calcolo di ore lavorate, assenze nella
+ fascia obbligatoria 09:00-12:00, ore mancanti, straordinari, uscita prevista
+ e uscita minima, con confronto con i totali calcolati da IRIS.
+ Contiene anche una calcolatrice di orari indipendente.
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 2. GLOSSARIO
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ - Giornata: dati di una data (chiave "AAAA-MM-GG"). La pagina gestisce più
+   giornate, una visualizzata alla volta (currentKey).
+ - Timbratura: { id, time, direction "E"|"U", auto, service, iris }
+   (il campo "conflict" dei salvataggi precedenti è ignorato).
+ - Giornata: { key, due, dueManual, recover, stamps, justs, iris, sent }
+   con sent = { chiave operazione: "AAAA-MM-GG" } (R24).
+ - Giustificativo: { id, code, kind, start, end, minutes, auto, iris }.
+   kind: "interval" (dalle/alle), "duration" (durata), "day" (giornata intera).
+ - auto: true = importato da IRIS e mai modificato ("Automatico", barra blu).
+   Qualsiasi modifica rende la voce manuale; il valore IRIS originale resta
+   in "iris" per il tooltip. Tornando esattamente al valore IRIS la voce
+   ridiventa automatica.
+ - Intervallo lavorato: coppia ENTRATA -> USCITA consecutiva.
+ - Uscita sbilanciata: USCITA senza ENTRATA aperta che la preceda.
+ - Entrata sbilanciata: ENTRATA seguita da un'altra ENTRATA senza USCITA.
+   L'ultima entrata ancora aperta non è sbilanciata (si è al lavoro).
+ - Orario dovuto del giorno: default 07:12, da IRIS se importato, oppure
+   impostato a mano per il singolo giorno (es. 06:00 per il continuato).
+ - Fascia obbligatoria: 09:00-12:00. Fascia pausa pranzo: 12:00-14:59.
+ - Periodo coperto: lavoro (timbrature e TRASA) più giustificativi a
+   intervallo che coprono tempo.
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 3. REGOLE FUNZIONALI (REQUISITI)
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ R1  Formato orari
+     - Campi orario HH:MM con maschera automatica: si digitano solo cifre,
+       i ":" vengono inseriti da soli; ore > 23 -> 23, minuti > 59 -> 59.
+     - Nello stesso minuto sono ammesse un'USCITA e un'ENTRATA (es. U 09:15
+       ed E 09:15); vietato solo il doppione con stesso orario E stesso
+       verso (al massimo due timbrature per minuto). Il pulsante
+       "Inserisci" si disabilita solo per il doppione vero.
+
+ R2  Orario dovuto del giorno
+     - Default 07:12; se il giorno è importato da IRIS si usa il dovuto IRIS
+       (H lav. - flessibilità; 0 nei giorni festivi/non lavorativi).
+     - Modificabile per il solo giorno visualizzato; "Ripristina" torna al
+       valore di riferimento (IRIS o 07:12).
+     - Usato da ore mancanti e uscita prevista. NON usato dagli straordinari.
+
+ R3  Ordinamento e accoppiamento
+     - Timbrature sempre trattate in ordine di orario; nello stesso minuto
+       prima l'USCITA e poi l'ENTRATA (compareStamps): vale per calcoli,
+       tabella e riconoscimento delle sbilanciate.
+     - Coppie che si toccano (U ed E nello stesso minuto) formano un unico
+       periodo: nessuna assenza tra le due e pausa pranzo valutata sulla
+       fine del periodo complessivo.
+     - Ogni ENTRATA apre un intervallo; una seconda ENTRATA consecutiva
+       sostituisce la precedente, che diventa sbilanciata.
+     - Ogni USCITA chiude l'intervallo aperto; un'USCITA senza entrata
+       aperta è sbilanciata. Le sbilanciate: riga rossa, testo bianco,
+       escluse dai calcoli.
+     - Timbrature per servizio (IRIS "-3"): etichetta "servizio", stesse
+       regole delle altre.
+
+ R4  Pausa pranzo
+     - Si attiva alla fine del PRIMO periodo coperto (lavoro, TRASA o
+       giustificativo a intervallo) che termina tra 12:00 e 14:59 e dura
+       30 minuti da quel momento.
+     - Da lavoro e giustificativi si sottrae la parte che si sovrappone alla
+       pausa (pausa minima di 30 minuti).
+     - Un giustificativo a intervallo può coprire la pausa pranzo
+       (es. RCOMS 09:00-15:00: nessuna pausa decurtata).
+     - Eccezione 6 ore: nessuna pausa se dovuto = 06:00 ed esistono
+       esattamente 2 timbrature E -> U di durata esatta 6 ore.
+
+ R5  Tabella del giorno
+     - Colonne: Origine, Verso/Tipo, Orario, Ore lavorate/Effetto, Azioni.
+     - Origine: "IRIS" con barra blu (automatica) oppure "manuale";
+       "manuale ✎" se era IRIS ed è stata modificata (tooltip con il valore
+       IRIS).
+     - Righe dei giustificativi senza orario (durata, giornata intera) in
+       cima, le altre in ordine di orario insieme alle timbrature.
+     - Ore lavorate sulla riga di USCITA, al netto della pausa; intervalli
+       decurtati in giallo con "(-HH:MM pausa)"; entrata aperta dentro la
+       pausa già gialla con la decurtazione prevista.
+     - Giustificativi: etichetta colorata con il codice, orario o durata,
+       effetto sul totale (+/-), "(eccedente HH:MM)" se ridotto da R17.
+
+ R6  Totale ore di lavoro (come "H lav." di IRIS)
+     - Lavoro netto: unione di coppie di timbrature e TRASA (senza doppioni)
+       meno la pausa.
+     - + giustificativi a intervallo che coprono tempo (solo la parte non
+       già lavorata), con la regola R17 per la parte fuori 9-12.
+     - + giustificativi a durata (con R17).
+     - + 07:12 per ogni giustificativo a giornata intera.
+     - - RECPB (durata o lunghezza dell'intervallo).
+     - L'entrata aperta non contribuisce. Minimo 00:00.
+
+ R7  Assenze fascia 9-12
+     - Parte della fascia 09:00-12:00 non coperta da lavoro, TRASA,
+       giustificativi a intervallo o presenza in corso (entrata aperta).
+     - I giustificativi a DURATA non riducono le assenze 9-12.
+     - Comprende ritardo, uscite con rientro, uscita anticipata.
+     - 00:00 senza dati o con giustificativo a giornata intera.
+
+ R8  Ore mancanti
+     - Orario dovuto del giorno - Totale ore di lavoro, minimo 00:00.
+
+ R9  Straordinari
+     - (Totale ore + Assenze 9-12) - 07:12, minimo 00:00: si considera
+       sempre coperta la fascia 9-12; soglia SEMPRE 07:12 (come IRIS),
+       anche se il dovuto del giorno è diverso.
+
+ R10 Orario di uscita previsto e uscita minima (06:00)
+     - computeExit(analisi, obiettivo, recupera): obiettivo = dovuto del
+       giorno (uscita prevista) oppure 06:00 (uscita minima).
+     - L'uscita minima usa SEMPRE il totale reale (recupera = vero): le
+       assenze 9-12 non si considerano coperte, perché il minimo di 06:00
+       vale sulle ore effettive più i giustificativi presenti (come IRIS e
+       come l'avviso "Sotto le 06:00"). Un permesso previsto va inserito
+       come giustificativo per essere conteggiato.
+     - Tempo da recuperare = obiettivo - Totale ore,
+       meno le Assenze 9-12 se "Recupera assenze 9-12" NON è spuntato
+       (assenze coperte da permesso: fascia considerata lavorata).
+     - Calcolato con qualsiasi numero di timbrature. Partenza = ultima
+       timbratura; se è un'USCITA si ipotizza il rientro immediato (e le
+       assenze 9-12 si ricalcolano con presenza da quell'ora).
+     - Partenza dentro la pausa già attivata -> spostata a fine pausa.
+     - Pausa non ancora fatta -> si aggiungono sempre 30 minuti, tranne
+       con obiettivo 06:00 (continuato).
+     - Singola coppia E -> U con obiettivo 06:00: uscita + tempo da
+       recuperare, senza pausa.
+     - Visualizzazione: orario; "dovuto raggiunto" / "06:00 raggiunte" se
+       il tempo da recuperare è <= 0; "-" in rosso se non calcolabile
+       (dovuto 0, nessun dato).
+     - Esempio: E09:00 U10:00 E11:00 U12:00 E13:00, dovuto 07:12
+       -> Totale 02:00, Assenze 9-12 01:00, Ore mancanti 05:12
+       -> senza spunta 13:00 + 05:12 - 01:00 = 17:12; con spunta 18:12.
+
+ R11 Modifica timbratura
+     - Finestra con orario e verso (pulsanti E/U cliccabili su tutta
+       l'area); Invio conferma (Annulla se il focus è su Annulla); Esc annulla.
+     - Una timbratura IRIS modificata diventa manuale (vedi glossario).
+
+ R12 Confronto con IRIS (cartina di tornasole)
+     - Sotto "Totale ore di lavoro": "IRIS: HH:MM ✓" se coincide con H lav.
+       di IRIS, "≠" se diverso (con "(giorno modificato)" se corretto a
+       mano), "IRIS: non conteggiato" se IRIS segnala timbrature non in
+       sequenza. Solo informativo.
+
+ R13 Giorni e calendario
+     - Sezione "Giorno" in alto: data, ◀ ▶ tra i giorni disponibili, "Oggi",
+       etichette (Importato da IRIS, IRIS modificato, manuale, festivo, oggi),
+       orario dovuto del giorno, "Ripristina importazione".
+     - Calendario mensile: cliccabili solo i giorni disponibili (importati,
+       con dati, oggi); festivi/non lavorativi su fondo grigio; puntino
+       blu = IRIS intatto, arancione = modificato o manuale, rosso = avvisi;
+       codice in piccolo per le giornate intere (LA, FERIE...).
+     - Ogni giorno ricorda le proprie correzioni, il dovuto e la spunta.
+     - Dopo un'importazione si apre oggi se compreso, altrimenti l'ultimo
+       giorno importato non futuro.
+
+ R14 Inserimento, rimozione, "Elimina tutto"
+     - Inserimento sul giorno visualizzato; il verso proposto si alterna.
+     - "rimuovi" elimina subito la voce (anche se IRIS: per riaverla
+       "Ripristina importazione").
+     - "Elimina tutto" (con conferma) cancella tutti i giorni e i dati
+       importati, torna a oggi con dovuto 07:12.
+     - "Ripristina importazione" (con conferma) riporta SOLO il giorno
+       visualizzato ai dati IRIS, eliminando correzioni, voci manuali e
+       spunte "richiesta inviata".
+
+ R15 Importa da IRIS (testo del PDF "Stampa cartellino")
+     - In IRIS: Stampa cartellino -> PDF; Ctrl+A, Ctrl+C (Firefox, browser
+       o Acrobat Reader, anche più mesi). Nella pagina: pulsante "Importa"
+       del percorso guidato (R22). Ctrl+V fuori dai campi funziona ancora
+       ma non è indicato nelle istruzioni.
+     - Il cartellino interattivo web NON contiene le timbrature: se
+       incollato, la pagina lo riconosce e lo segnala.
+     - Formato riconosciuto (parseIrisPdfText):
+         "RILEVAZIONE DEL MESE DI <mese> <anno>" -> mese e anno
+         riga giorno: "ma 01 ...", "do*06" (* = festivo)
+         timbrature: E0809 U1246 (e/u minuscole = aggiunte e autorizzate,
+                     sono comunque automatiche); suffisso -3 = servizio;
+                     U ed E nello stesso minuto restano entrambe
+         giustificativi: 0900-0913:PB (intervallo), 0025:PB (durata),
+                     GG:LA (giornata intera)
+         totali a fine riga (ore sempre a 2 cifre, anche su una riga a
+                     sé): "07.14 00.02" o attaccati "07.1400.02" =
+                     H lav. e flessibilità; un solo numero negativo =
+                     solo flessibilità (giorno vuoto); un solo positivo =
+                     H lav. con flessibilità 0
+         note: "Giorno vuoto", "TIMBRATURE NON IN SEQUENZA"
+         il contenuto di un giorno può continuare sulle righe successive
+         fino ai suoi totali; la riga dei totali del mese (solo numeri,
+         almeno 3 valori, es. "146.3205.09 -02.37"), intestazioni ripetute
+         e riepiloghi vengono ignorati.
+     - Dovuto IRIS del giorno = H lav. - flessibilità; 0 se il giorno non
+       ha totali (sabati, domeniche, festivi).
+     - Applicazione per giorno:
+         giorno nuovo -> dati IRIS;
+         giorno esistente -> riconciliazione voce per voce (R24), senza
+           domande. Per un giorno con soli dati manuali ogni voce manuale
+           è un'aggiunta: se IRIS ha la stessa voce (orario E verso)
+           diventa IRIS, altrimenti resta (manuale e IRIS con verso
+           diverso nello stesso minuto convivono).
+
+ R16 Giustificativi
+     Codice | effetto                    | forme ammesse
+     PB     | copre tempo (+)            | intervallo, durata
+     RECPB  | toglie tempo (-)           | intervallo, durata
+     TRASA  | conta come lavoro          | intervallo (unito alle timbrature)
+     FERIE  | copre tempo (+), min 02:00 | intervallo, durata, giornata
+     LA     | giornata intera = 07:12    | giornata
+     RCOMS  | copre tempo (+)            | intervallo, durata, giornata
+     MVISM  | copre tempo (+)            | intervallo, durata, giornata
+     - Codici diversi importati da IRIS: trattati come copertura di tempo,
+       con avviso.
+     - "+ Giustificativo": finestra con tipo, forma (solo quelle ammesse),
+       dalle/alle o durata; Invio conferma. Modifica e rimozione come le
+       timbrature; un giustificativo IRIS modificato diventa manuale.
+     - Casi particolari di TRASA (pause interne non timbrate): non gestiti.
+
+ R17 Regola anti-straordinario sui giustificativi
+     - La parte di un giustificativo a intervallo DENTRO 09:00-12:00 conta
+       sempre per intero (anche se genera straordinari).
+     - La parte FUORI dalla fascia e le durate contano solo fino a portare
+       il totale a 07:12: l'eccedenza non conta ed è segnalata.
+     - Esempio: lavoro 09-11 e 14-19, MVISM 11-13 -> MVISM conta 11-12,
+       12-13 eccedente; totale 08:00, straordinari 00:48.
+
+ R18 Avvisi (sotto il riepilogo; puntino rosso nel calendario)
+     - Timbrature sbilanciate.
+     - Codice non gestito; FERIE sotto le 02:00; giustificativo eccedente.
+     - Giornata intera insieme ad altre voci.
+     - Trasferte (R23): servizio non coperto da TRASA; timbratura normale
+       dentro un TRASA.
+     - Solo giorni passati: totale sotto 06:00 ("serve un giustificativo di
+       HH:MM"); assenze 9-12 non giustificate.
+     - Uscita minima successiva all'uscita prevista (senza spunta e con
+       assenze 9-12): la prevista le considera coperte da permesso, la
+       minima no.
+     - Note di IRIS (informative).
+
+ R19 Salvataggio (facoltativo)
+     - "Salva automaticamente in questo browser" (localStorage, spento di
+       default): salva a ogni modifica e ripristina all'apertura; togliendo
+       la spunta i dati salvati vengono cancellati.
+     - "Salva su file" (JSON) e "Carica da file" (sostituisce, con conferma).
+     - "Cancella dati salvati" svuota il browser (la pagina aperta resta).
+     - Si salvano solo giorni, orari, giustificativi, dovuti, spunte e
+       riferimenti IRIS: nessun dato personale.
+
+ R20 Strumenti · esempio filtrato (sezione richiudibile in fondo)
+     - Serve se IRIS cambia formato: crea dal contenuto copiato una versione
+       senza dati personali da incollare nella chat con un'AI.
+     - Filtro a whitelist (irisFilterText): restano date, orari, numeri di
+       1-2 cifre, anni, singole lettere, parole e codici del cartellino
+       (IRIS_WORDS), forme E0809 / 0900-0913:PB / 0025:PB / GG:LA / 0NL, e
+       punteggiatura. Il resto diventa "▪": nomi, matricola, e-mail, codici
+       misti lettere/cifre. Limite: un dato personale in forma di data
+       passa il filtro, l'utente controlla l'anteprima.
+     - Pulsante "Crea esempio dagli appunti" o Ctrl+V nel riquadro
+       tratteggiato; "Copia per Claude" sostituisce gli appunti.
+
+ R26 Quadratura cartellino
+     - Pulsante nella riga ridotta del riquadro di importazione:
+       "Quadratura cartellino (N)" (arancione) oppure "Cartellino in
+       quadratura ✓" (verde) se N = 0. N = movimenti aperti del MESE del
+       giorno visualizzato (trasferte + giustificativi + timbrature +
+       ancora scoperti), comprese le richieste già inviate.
+     - Finestra "Quadratura cartellino · <mese>" con quattro blocchi:
+         Trasferte (TRASA): giorno, dalle-alle, azione;
+         Giustificativi (altri codici): giorno, tipo, forma, azione;
+         Timbrature: giorno, movimento (es. "E 14:27 -> U 14:27"), azione;
+         Ancora scoperti: avvisi del giorno senza movimento previsto
+           (sotto le 06:00, assenze 9-12 non giustificate, servizio non
+           coperto da TRASA).
+       Azioni: da inserire (aggiunta), da modificare (correzione, con il
+       valore IRIS), da annullare (voce IRIS cancellata), dalle operazioni
+       locali (R24).
+     - Spunta "inviata" su ogni movimento: salva la data (day.sent) e la
+       voce passa allo stato "in attesa" (R24); riga in grigio con "inviata
+       il gg/mm/aaaa". Il movimento sparisce quando IRIS si allinea.
+     - "Copia elenchi": testo con le quattro sezioni, da incollare dove si
+       vuole.
+
+ R25 Finestra di confronto per i conflitti
+     - Si apre all'importazione solo se almeno un giorno è in conflitto
+       (R24: una voce corretta per cui IRIS ha un terzo valore). Prima della
+       scelta nulla viene modificato (planImport).
+     - Per ogni giorno: due colonne affiancate, "La tua versione" e "IRIS
+       nuova importazione", con le voci presenti da una parte sola in
+       giallo e il totale di ciascuna; scelta "Tieni la mia" (predefinita)
+       o "Usa IRIS". Comandi rapidi "Tieni tutte le mie" e "Usa tutte
+       quelle di IRIS".
+     - "Applica scelte" importa tutto (commitImport): "Usa IRIS" riporta il
+       giorno ai dati IRIS; "Tieni la mia" mantiene la versione locale
+       riferendola alla nuova importazione (keepLocalVersion): le voci
+       uguali a IRIS tornano automatiche, le altre diventano da inserire.
+     - "Annulla importazione" (o Esc): non cambia nulla, nemmeno i giorni
+       nuovi; il riquadro di importazione torna pronto.
+
+ R24 Stati delle voci e riconciliazione con IRIS
+     - Modifiche locali (localOps) rispetto all'ultima importazione:
+       add (voce aggiunta), mod (voce IRIS corretta, anche solo il verso:
+       valore originale in "iris"), del (voce IRIS cancellata). Ogni
+       operazione ha una chiave; day.sent[chiave] = data in cui la
+       richiesta è stata inviata in IRIS (spunta "inviata" nella
+       Quadratura cartellino, R26).
+     - Stati di una voce (colonna Origine, con barra colorata):
+         IRIS (blu)            dato IRIS, coincide;
+         da inserire (arancio) modifica non ancora richiesta in IRIS;
+         in attesa (viola)     richiesta inviata, manca l'autorizzazione;
+         manuale (nessuna)     giorno mai importato (es. oggi prima
+                               dell'importazione): non è un'azione su IRIS.
+       "✎" indica una correzione di una voce IRIS (tooltip: valore IRIS).
+     - Riconciliazione a ogni reimportazione (planReconcile e applyReconcile), confrontando
+       vecchia importazione, versione locale e nuova importazione:
+         voce non toccata          -> prende il nuovo valore IRIS;
+         corretta, IRIS = tuo valore -> ACCETTATA: torna IRIS, sparisce
+                                      dalle modifiche (e dalla spunta);
+         corretta, IRIS = vecchio  -> IN ATTESA: la correzione resta;
+         corretta, IRIS = terzo valore -> CONFLITTO: finestra di
+                                      confronto (R25);
+         aggiunta: accettata se IRIS la contiene, altrimenti resta;
+         cancellazione: accettata se IRIS non ha più la voce, altrimenti
+           resta cancellata.
+       Il dovuto impostato a mano per il giorno resta; altrimenti si
+       prende quello nuovo di IRIS.
+     - Esito: "Importati N giorni … · K correzioni accettate da IRIS
+       (gg/mm …) · C giorni con la tua versione mantenuta".
+     - Calendario: puntino viola se tutte le modifiche del giorno sono in
+       attesa; arancione se ce n'è almeno una da inserire.
+     - Una richiesta respinta non è riconoscibile (IRIS resta col vecchio
+       valore): si toglie la spunta o si annulla la correzione.
+
+ R23 Trasferte e timbrature per servizio
+     - Le timbrature per servizio (IRIS "-3") sono informative: nei calcoli
+       contano come le altre. Senza TRASA il tempo fuori sede non è
+       lavorato (il buco in fascia 9-12 resta un'assenza). Con il TRASA,
+       trasferta e lavoro timbrato si uniscono senza doppi conteggi: la
+       trasferta prevale (R6).
+     - Avvisi (R18):
+       a) timbratura per servizio che non cade in nessun TRASA, estremi
+          compresi: "... non coperta da trasferta: inserisci il TRASA";
+          se l'altra timbratura dell'intervallo è normale si aggiunge
+          "verifica le timbrature in IRIS";
+       b) timbratura normale strettamente dentro un TRASA:
+          "... dentro la trasferta HH:MM-HH:MM: sovrapposizione parziale".
+     - Sui dati reali (07/07, 21/07, 06/08, 26/08, 01/12) nessun avviso;
+       il 10/12 (U 15:36 per servizio senza TRASA) è segnalato.
+
+ R22 Riquadro "Importa da IRIS" (percorso guidato, macchina a stati)
+     - Quattro riquadri collegati da frecce con la condizione di passaggio:
+       1 In IRIS ("Stampa cartellino", "apri il PDF") -> "PDF aperto" ->
+       2 Seleziona tutto (Ctrl + A, nel PDF) -> "lascia i tasti" ->
+       3 Copia (Ctrl + C) -> "torna qui" -> 4 Importa (pulsante).
+       Sotto: riga di esito e due note (riservatezza; permesso del browser,
+       "Incolla" in Firefox). Sotto 760px i riquadri vanno in colonna.
+     - Stati (setImportState): "ready" (riquadro 4 evidenziato); "error"
+       (riquadro da cui ripartire in rosso con indicazione: appunti vuoti o
+       testo non riconosciuto -> 2; cartellino interattivo -> 1; lettura
+       bloccata dal browser -> 4, unico messaggio che cita Ctrl+V); "done"
+       (spunte verdi su tutti per 1,5 secondi) e poi "collapsed": una riga
+       "✓ Importati N giorni, dal … al …" con "Importa di nuovo".
+     - All'apertura, o dopo "Carica da file", se ci sono dati IRIS il
+       riquadro parte ridotto ("✓ Dati IRIS: N giorni, dal … al …"),
+       altrimenti parte in "ready". "Elimina tutto" lo riporta a "ready".
+
+ R21 Calcolatrice orari (INDIPENDENTE dalle giornate)
+     - Campo orario con la stessa maschera (max 23:59), pulsanti grandi
+       "+" e "-" abilitati solo con orario valido; Invio = "+".
+     - Tabella in ordine di inserimento con "rimuovi"; risultato = somma
+       algebrica con segno e senza modulo 24 ore
+       (00:10 - 00:15 = -00:05; 20:00 + 10:00 = 30:00).
+     - "Azzera calcolatrice"; "Elimina tutto" NON la tocca.
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 4. STRUTTURA DEL CODICE
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ Costanti (minuti): DEFAULT_DUE 432 (07:12), MIN_DAY 360 (06:00),
+ LUNCH_START 720, LUNCH_END 899, LUNCH_LEN 30, MANDATORY_WINDOW_START 540,
+ MANDATORY_WINDOW_END 720. JUST_TYPES: tipi di giustificativo (R16).
+
+ Stato: days{}, currentKey, nextId, lastInsertedDirection, editingId,
+ editingJustId, calMonth. Ogni modifica chiama changed() =
+ recalculate() + saveIfEnabled().
+
+ recalculate(): analyzeDay(giorno) -> intestazione giorno, dovuto, render
+ (tabella), riepilogo (missingMinutes, overtimeMinutes, computeExit x2),
+ confronto IRIS, avvisi (dayWarnings), renderCalendar.
+ analyzeDay() è l'UNICO punto di calcolo: tabella, riepilogo, calendario e
+ avvisi usano il suo risultato. Nuovi calcoli vanno aggiunti lì.
+
+ Funzioni principali:
+ - Utilità: pad2, formatMinutes, parseTime, todayKey, keyFromYMD, parseKey,
+   formatDateLong/Short, isWeekend, overlapMinutes, unionIv, subtractIv,
+   lengthIv, overlapIv.
+ - Giornate: newDay, getDay, dayHasContent, isDayModified, availableKeys.
+ - Modifiche e stati (R24): stampKey, justKey, itemKey, localOps,
+   itemOpKey, itemState, describeItem, planReconcile, applyReconcile,
+   keepLocalVersion, pruneSent, planImport, commitImport, finishImport.
+ - Quadratura (R26): monthOf, quadItems, actionInfo, opMovement, justForm,
+   updateQuadButton, sentCell, quadBlock, td, dayShort, renderQuad,
+   quadText, copyText, quadCopy, openQuad; ID quadBtn, quadDialog,
+   quadTitle, quadCopy, quadMessage, quadBody, quadClose.
+ - Conflitti (R25): openConflictDialog, versionItems, versionColumn,
+   setAllConflictChoices, applyConflictChoices, cancelConflictImport;
+   ID conflictDialog, conflictTitle, conflictList, conflictAllMine,
+   conflictAllIris, conflictCancel, conflictApply.
+ - Calcolo: compareStamps, pairStamps, isSixHourException, lunchInterval, analyzeDay,
+   missingMinutes, overtimeMinutes, computeExit, dayWarnings, dayStatus.
+ - Import: parseIrisPdfText, htmlToText, loadSnapshot,
+   applyImport, importFromText, importReadClipboard, restoreImport,
+   setImportState, importError, irisDataSummary, refreshImportBox,
+   listener "paste" su document.
+ - Salvataggio: serializeState, loadState, autosaveEnabled, saveIfEnabled,
+   toggleAutosave, exportFile, importFile, clearSaved.
+ - Input: normalizeTimeInput, setupTimeInput, onDueInput, onDueBlur, resetDue.
+ - Timbrature: addStamp, removeStamp, openEdit, confirmEdit, closeEdit,
+   clearAll, updateAddButton, hasDuplicateStamp, selectedStampDirection.
+ - Giustificativi: openJust, refreshJustKinds, confirmJust, closeJust,
+   removeJust, justTimeText.
+ - Vista: render, originCell, actionsCell, renderCalendar, moveCalendar,
+   selectDay, stepDay, setExitBox.
+ - Strumenti: irisFilterText, irisFilterHtml, irisFilterPlain,
+   irisImageLabel, irisBrowserName, toolsProcess, toolsReadClipboard,
+   toolsCopy, toolsClear.
+ - Calcolatrice: calcItems[], formatSignedMinutes, calcAdd, calcRemove,
+   calcClearAll, renderCalc, updateCalcButtons.
+
+ ID principali: dayTitle, dayBadges, prevDay, nextDay, todayBtn, dailyDue,
+ resetDue, dueHint, restoreImport, calPrevMonth, calNextMonth,
+ calMonthLabel, calGrid, stampTime, stampDirE/U, addStamp, addJust,
+ clearAll, recoverDebt, message, importRead, importMessage, importExpanded,
+ importCollapsed, importSummary, importAgain, step1..step4, stepErr1..4,
+ tableDayLabel,
+ stampBody, totalWork, irisCompare, debtWindow (Assenze 9-12), debt (Ore
+ mancanti), overtime, predictedExit, predictedMinExit, dayWarnings,
+ autosave, saveFile, loadFileBtn, loadFile, clearSaved, storageMessage,
+ editDialog/editForm/editTime/editDirE/U, justDialog/justForm/justCode/
+ justKind_interval|duration|day/justStart/justEnd/justDuration/justError,
+ calcTime/calcPlus/calcMinus/calcClear/calcResult/calcBody,
+ toolsRead/toolsPasteZone/toolsCopy/toolsClear/toolsPreview/toolsMessage.
+
+ Classi CSS: row-error (rosso), row-lunch (giallo), row-just, origin-iris
+ (barra blu), badge (codice giustificativo), dot-iris/mod/err (calendario),
+ summary-value.na / .reached, cmp-ok/diff/info, w-warn / w-info.
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 5. COMPORTAMENTI NOTI E LIMITI
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ - Giornata continua senza uscita tra 12:00 e 14:59: nessuna pausa
+   decurtata (come IRIS: es. E 07:51 / U 14:00 = 06:09).
+ - TRASA con pause interne non timbrate: non gestite.
+ - Non si può segnare a mano una timbratura come "per servizio": il dato
+   arriva solo da IRIS (le trasferte si inseriscono con "+ Giustificativo").
+ - Richieste IRIS non ancora approvate non compaiono nel PDF: vanno
+   inserite a mano come giustificativi.
+ - L'uscita prevista di IRIS (cartellino web) può differire: da indagare.
+ - Ordine RECPB / regola R17: la soglia 07:12 della parte eccedente si
+   calcola dopo aver sottratto i RECPB.
+ - Dopo l'inserimento il focus va sul pulsante "Inserisci" (disabilitato).
+ - Uso da telefono: non ottimizzato (rimandato).
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 6. CONVENZIONI
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ - JavaScript in "use strict", nessun framework; elementi via $(id).
+ - Righe e celle create con createElement / textContent.
+ - Ogni regola di calcolo ha un commento sopra la funzione che la implementa,
+   con il riferimento alla regola (Rn).
+ - Conferme con confirm() del browser solo per azioni distruttive.
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 7. CASI DI TEST (verificati, dovuto 07:12 salvo indicazione)
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ Formato: timbrature => Totale | Assenze 9-12 | Ore mancanti | Straord. |
+          Uscita prevista (senza spunta / con spunta)
+ "raggiunto" = "dovuto raggiunto".
+
+ Inserimento manuale (un giorno):
+ T1  E09:40 U12:10 E12:20
+     => 02:30 | 00:40 | 04:42 | 00:00 | 16:42 / 17:22
+     ; riga E12:20 gialla "(-00:20 pausa)"
+ T2  E09:40 U12:10 E12:20 U17:22
+     => 07:12 | 00:40 | 00:00 | 00:40 | raggiunto / raggiunto
+ T3  E08:00 U12:00 E12:15                  => 04:00 | 00:00 | 03:12 | 00:00 | 15:42 / 15:42
+ T4  E08:00 U12:00 E12:15 U13:30           => 05:00 | 00:00 | 02:12 | 00:00 | 15:42 / 15:42
+ T5  U08:00 E08:30 U10:00 E10:30           => 01:30 | 00:30 | 05:42 | 00:00 | 16:12 / 16:42
+     ; riga U08:00 rossa
+ T6  E08:00 U10:00 E10:30 U15:00           => 06:30 | 00:30 | 00:42 | 00:00 | 15:42 / 16:12
+ T7  E07:30 U11:00                         => 03:30 | 01:00 | 03:42 | 00:00 | 15:12 / 15:12
+ T8  E08:00 U14:30                         => 06:30 | 00:00 | 00:42 | 00:00 | 15:42 / 15:42
+ T9  dovuto 06:00, E08:00 U14:00           => 06:00 | 00:00 | 00:00 | 00:00 | raggiunto
+ T10 E08:00 U09:00 E09:30                  => 01:00 | 00:30 | 06:12 | 00:00 | 15:42 / 16:12
+ T11 E07:50 E08:30 U10:00                  => 01:30 | 02:00 | 05:42 | 00:00 | 16:12 / 16:12
+     ; riga E07:50 rossa
+ T12 E09:00 U10:00 E11:00 U12:00 E13:00    => 02:00 | 01:00 | 05:12 | 00:00 | 17:12 / 18:12
+ T13 E09:40                                => 00:00 | 00:40 | 07:12 | 00:00 | 16:42 / 17:22
+ T14 E08:00                                => 00:00 | 00:00 | 07:12 | 00:00 | 15:42 / 15:42
+ T15 dovuto 06:00, E08:00                  => uscita 14:00 (continuato)
+ T16 E08:00 U12:00                         => 04:00 | 00:00 | 03:12 | 00:00 | 15:42
+ T19 dovuto 06:00, E08:00 U12:00           => uscita 14:00
+ T20 E08:00 U10:00 E10:30 U12:00           => 03:30 | 00:30 | 03:42 | 00:00 | 15:42 / 16:12
+ T21 E09:00 U10:00 E11:00 U12:00 E13:00 U18:12 => 07:12 | 01:00 | 00:00 | 01:00
+ T23 E09:00 U09:15 E09:15 U12:00 (stesso minuto) => 03:00 | 00:00 | 04:12 | 00:00
+     ; U09:15 prima di E09:15; una seconda E09:15 è rifiutata
+ Uscita minima (06:00), indipendente dalla spunta: T14 E08:00 -> 14:00;
+ T1 -> 16:10; T13 E09:40 -> 15:40;
+ I8  gi 03/12 e1010 U1306 E1444 U1744 -> totale 05:56, uscita minima 17:48
+     (mancano 00:04), avviso "Sotto le 06:00 ... 00:04".
+ I9  ve 04/12 E1019 U1240 E1507 U1807 -> prevista 18:39, minima 18:46:
+     avviso "Uscita minima (18:46) dopo l'uscita prevista (18:39)...";
+     con la spunta prevista 19:58 e nessun avviso.
+
+ Giustificativi (manuali):
+ G1  E09:00 U11:00 E14:00 U19:00 + MVISM 11:00-13:00
+     => 08:00 | 00:00 | 00:00 | 00:48 ; MVISM "+01:00 (eccedente 01:00)"
+ G2  E08:00 U14:30 + RECPB durata 00:15 (lavoro 06:30)
+     => 06:15 | Ore mancanti 00:57
+
+ Importazione dal PDF (righe giorno reali di luglio, agosto e dicembre 2026,
+ Firefox e Acrobat): per TUTTI i 49 giorni con timbrature o giustificativi
+ il "Totale ore di lavoro" coincide con H lav. di IRIS; dovuto 07:12 nei 64
+ giorni lavorativi, 0 nei 29 festivi/non lavorativi. Esempi:
+ I1  ma 01/12 E0809 U1246 E1407-3 U1423-3 E1551 U1912 1407-1551:TRASA -> 09:42
+ I2  ma 07/07 E0905 U1243 E1522-3 U1848 0900-0905:RCOMS 1334-1522:TRASA
+     0140:RECPB -> 07:17
+ I3  gi 09/07 E0914 U1244 E1442 U1633 0900-0914:PB 0025:PB -> 06:00
+ I4  ve 03/07 0900-1500:RCOMS 0112:RCOMS -> 07:12 (pausa coperta)
+ I5  ma 04/08 E0848 U1448 -> 06:00 (continuato, dovuto IRIS 07:12)
+ I6  GG:LA / GG:FERIE / GG:RCOMS -> 07:12
+ I7  gi 10/12 con "TIMBRATURE NON IN SEQUENZA" -> "IRIS: non conteggiato"
+
+ Calcolatrice orari:
+ C1  00:10 (Invio) poi 00:15 (-)           => -00:05
+ C2  07:12 (+) 01:30 (+) 00:45 (-)          => 07:57
+ C3  20:00 (+) 10:00 (+)                    => 30:00
+ C4  C1 e poi "rimuovi" sulla riga -00:15   => 00:10
+
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 8. STORICO MODIFICHE
+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ - 2026-11-18  Debito 9-12, debito orario, checkbox di recupero, uscite
+               sbilanciate in rosso, decurtazioni pausa in giallo, finestra
+               di modifica migliorata, documentazione.
+ - 2026-11-18  Uscita prevista: fascia 9-12 considerata lavorata senza
+               spunta; calcolata con qualsiasi numero di timbrature; pausa
+               di 30 minuti sempre aggiunta se non fatta (tranne 06:00).
+ - 2026-11-18  Straordinari con fascia 9-12 coperta. Calcolatrice orari.
+               Entrate sbilanciate in rosso.
+ - 2026-12-10  Importa da IRIS fase 1 (esempio filtrato per l'assistenza).
+ - 2026-12-10  Versione a più giorni: importazione dal PDF "Stampa
+               cartellino" (più mesi, Firefox/Acrobat), calendario, origine
+               IRIS/manuale con barra blu e tooltip, ripristino importazione
+               per giorno, giustificativi (PB, RECPB, TRASA, FERIE, LA, RCOMS,
+               MVISM) con regola anti-straordinario, dovuto per giorno (da
+               IRIS o manuale), straordinari sempre oltre 07:12, uscita
+               minima 06:00, avvisi, confronto con H lav. di IRIS,
+               salvataggio locale facoltativo e su file. Voci rinominate:
+               "Ore mancanti", "Assenze fascia 9-12", "Recupera assenze
+               9-12". Uscita non calcolabile "-" in rosso, "dovuto
+               raggiunto". "Elimina tutto" con conferma. Esempio filtrato
+               spostato in "Strumenti".
+ - 2026-12-10  Uscita minima (06:00) calcolata sempre sul totale reale,
+               senza considerare coperte le assenze 9-12 (prima, senza
+               spunta, segnava "06:00 raggiunte" anche con 05:56 reali).
+               Avviso quando l'uscita minima supera quella prevista.
+ - 2026-12-16  Nome del software: "Orario chiaro" (prima "Gestione
+               timbrature RAVDA"); file di salvataggio "orario-chiaro-…json".
+               Le chiavi del salvataggio nel browser restano invariate per
+               non perdere i dati già salvati.
+ - 2026-12-16  M1: un'uscita e un'entrata nello stesso minuto sono ammesse
+               (prima l'uscita); vietato solo il doppione con stesso verso.
+               Importazione e unione per orario e verso: manuale e IRIS con
+               verso diverso convivono; tolta la segnalazione ⚠.
+ - 2026-12-16  M2: nuovo riquadro "Importa da IRIS" a quattro passaggi
+               collegati da frecce, con stati pronto/errore/importato e
+               riduzione a una riga (R22). Ctrl+V non più indicato.
+ - 2026-12-16  M3: avvisi sulle trasferte (R23): timbratura per servizio
+               non coperta da TRASA e timbratura normale dentro un TRASA.
+ - 2026-12-16  M6: riconciliazione voce per voce a ogni reimportazione
+               (accettate, in attesa, conflitti) senza la vecchia domanda
+               OK/Annulla; stati IRIS / da inserire / in attesa con barre
+               colorate e puntino viola nel calendario (R24).
+ - 2026-12-16  M4: finestra di confronto per i giorni in conflitto alla
+               reimportazione, con scelta per giorno e annullamento (R25).
+ - 2026-12-16  M5: Quadratura cartellino (R26): pulsante con i movimenti
+               aperti del mese, finestra con trasferte, giustificativi,
+               timbrature e ancora scoperti, spunta "inviata" con data e
+               "Copia elenchi".
+================================================================================
+-->
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Orario chiaro</title>
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    padding: 24px;
+    font-family: Arial, Helvetica, sans-serif;
+    background: #f5f6f8;
+    color: #222;
+  }
+  .app {
+    max-width: 1100px;
+    margin: 0 auto;
+  }
+  h1 { margin: 0 0 20px; font-size: 1.7rem; }
+  h2 { font-size: 1.05rem; margin: 0 0 12px; }
+  section {
+    background: #fff;
+    border: 1px solid #d8dce2;
+    border-radius: 8px;
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    align-items: end;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  label { font-weight: 600; font-size: .9rem; }
+  input[type="text"] {
+    width: 110px;
+    padding: 8px 10px;
+    border: 1px solid #aeb5bf;
+    border-radius: 5px;
+    font: inherit;
+  }
+  input[type="text"]:focus {
+    outline: 2px solid #b9d4ff;
+    outline-offset: 1px;
+  }
+  button {
+    border: 1px solid #8e969f;
+    border-radius: 5px;
+    background: #fff;
+    color: #222;
+    padding: 8px 13px;
+    font: inherit;
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) { background: #f0f2f4; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .primary {
+    background: #e8eef8;
+    border-color: #6e88aa;
+    font-weight: 600;
+  }
+  .danger { border-color: #b56b6b; }
+
+  /* Radio: tutta l'area (pallino + scritta) è cliccabile */
+  .radio-group {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    min-height: 38px;
+  }
+  .radio-group label {
+    font-weight: normal;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border: 1px solid #aeb5bf;
+    border-radius: 5px;
+    background: #fff;
+    cursor: pointer;
+    user-select: none;
+  }
+  .radio-group label:hover { background: #f0f2f4; }
+  .radio-group label:has(input:checked) {
+    background: #e8eef8;
+    border-color: #6e88aa;
+    font-weight: 600;
+  }
+  .radio-group label:has(input:focus-visible) {
+    outline: 2px solid #b9d4ff;
+    outline-offset: 1px;
+  }
+  .radio-group input { margin: 0; cursor: pointer; }
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 38px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .message {
+    min-height: 22px;
+    margin-top: 10px;
+    font-size: .9rem;
+  }
+  .message.error { color: #a40000; }
+  .message.ok { color: #176b2f; }
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid #d8dce2;
+    border-radius: 6px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 620px;
+  }
+  th, td {
+    padding: 9px 10px;
+    border-bottom: 1px solid #e2e5e8;
+    text-align: left;
+    white-space: nowrap;
+  }
+  th { background: #f0f2f4; }
+  tbody tr:last-child td { border-bottom: 0; }
+  td.actions { display: flex; gap: 6px; }
+  .empty { color: #6d737b; text-align: center; padding: 18px; }
+
+  /* Evidenziazioni tabella */
+  tr.row-error td { background: #c62828; color: #fff; }
+  tr.row-lunch td { background: #fff3b0; }
+  .deduction-note { font-size: .85rem; color: #6b5600; margin-left: 6px; }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-top: 10px;
+    font-size: .85rem;
+    color: #5f6670;
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    border: 1px solid #aeb5bf;
+  }
+  .swatch.lunch { background: #fff3b0; }
+  .swatch.error { background: #c62828; border-color: #c62828; }
+
+  .summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(150px, 1fr));
+    gap: 12px;
+  }
+  .summary-item {
+    border: 1px solid #d8dce2;
+    border-radius: 6px;
+    padding: 12px;
+    background: #fafbfc;
+  }
+  .summary-label {
+    display: block;
+    font-size: .85rem;
+    color: #5f6670;
+    margin-bottom: 5px;
+  }
+  .summary-value {
+    font-size: 1.35rem;
+    font-weight: 700;
+  }
+  dialog {
+    width: min(430px, calc(100vw - 32px));
+    border: 1px solid #aeb5bf;
+    border-radius: 8px;
+    padding: 0;
+  }
+  dialog::backdrop { background: rgba(0,0,0,.28); }
+  .dialog-body { padding: 18px; }
+  .dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 18px;
+  }
+  .modal-error { color: #a40000; min-height: 20px; margin-top: 8px; }
+  /* Importa da IRIS */
+  .hint { margin: 0 0 12px; font-size: .9rem; color: #4a5059; line-height: 1.45; }
+  kbd {
+    font: .8rem/1 Consolas, "Courier New", monospace;
+    border: 1px solid #aeb5bf;
+    border-bottom-width: 2px;
+    border-radius: 3px;
+    padding: 2px 5px;
+    background: #fafbfc;
+  }
+  .iris-preview {
+    margin: 12px 0 0;
+    max-height: 420px;
+    overflow: auto;
+    padding: 12px;
+    border: 1px solid #d8dce2;
+    border-radius: 6px;
+    background: #fafbfc;
+    font: .82rem/1.4 Consolas, "Courier New", monospace;
+    white-space: pre;
+  }
+
+  /* ===== Importa da IRIS: percorso guidato ===== */
+  .steps {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr) 64px minmax(0, 1fr) 64px minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .step {
+    border: 1px solid #d8dce2; border-radius: 10px; padding: 12px 10px 14px; background: #fff;
+    display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center;
+  }
+  .step-num {
+    width: 26px; height: 26px; border-radius: 50%; background: #e3eefc; color: #1e4f9c;
+    font-size: .85rem; font-weight: 700; display: flex; align-items: center; justify-content: center;
+  }
+  .step-title { font-weight: 700; }
+  .step-cap { font-size: .8rem; color: #5f6670; }
+  .step-err { font-size: .8rem; color: #a40000; font-weight: 600; }
+  .step-err:empty { display: none; }
+  .step.current { border: 2px solid #1e6fd9; }
+  .step.done { border-color: #2e7d32; background: #f1f8f2; }
+  .step.done .step-num { background: #2e7d32; color: #fff; }
+  .step.error { border: 2px solid #c62828; background: #fdecec; }
+  .step.error .step-num { background: #c62828; color: #fff; }
+  .arrow {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px; color: #8e969f; font-size: .75rem; text-align: center; line-height: 1.2;
+  }
+  .arrow-glyph { font-size: 1.4rem; line-height: 1; }
+  .arrow span:last-child { color: #5f6670; }
+  .keycap {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 40px; height: 34px; padding: 0 8px; font-size: .9rem;
+    border: 1px solid #8e969f; border-bottom-width: 3px; border-radius: 7px; background: #fff;
+  }
+  .plus { margin: 0 4px; color: #5f6670; }
+  .mini-chip {
+    font-size: .8rem; padding: 3px 9px; border-radius: 5px;
+    border: 1px solid #aeb5bf; background: #fafbfc;
+  }
+  .import-notes {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 10px; margin-top: 8px; font-size: .8rem; color: #5f6670;
+  }
+  .import-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .import-ok { color: #176b2f; font-weight: 600; }
+  @media (max-width: 760px) {
+    .steps { grid-template-columns: 1fr; }
+    .arrow { flex-direction: row; gap: 8px; padding: 4px 0; }
+    .arrow-glyph { transform: rotate(90deg); }
+  }
+
+  /* ===== Quadratura cartellino ===== */
+  .quad-btn { font-weight: 600; border-color: #f08c00; color: #8a4b00; background: #fff8ee; }
+  .quad-btn.ok { border-color: #2e7d32; color: #176b2f; background: #f1f8f2; }
+  .quad-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .quad-top h2 { margin: 0; }
+  #quadBody { max-height: 62vh; overflow: auto; }
+  .quad-block { border: 1px solid #d8dce2; border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
+  .quad-block.scoperti { border-style: dashed; }
+  .quad-block h3 { font-size: .95rem; margin: 0 0 6px; display: flex; gap: 8px; align-items: center; }
+  .quad-count { font-weight: normal; color: #5f6670; font-size: .85rem; }
+  .quad-table { width: 100%; min-width: 0; font-size: .88rem; }
+  .quad-table th, .quad-table td { padding: 6px 8px; white-space: normal; }
+  .quad-table tr.sent td { color: #8e969f; }
+  .quad-table td:first-child { white-space: nowrap; }
+  .act-add { color: #176b2f; font-weight: 600; }
+  .act-mod { color: #8a4b00; font-weight: 600; }
+  .act-del { color: #a40000; font-weight: 600; }
+  .quad-empty { color: #6d737b; font-size: .88rem; }
+  .quad-sent { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; cursor: pointer; white-space: nowrap; }
+
+  /* ===== Finestra di confronto (conflitti) ===== */
+  dialog.wide-dialog { width: min(760px, calc(100vw - 32px)); }
+  #conflictList { max-height: 60vh; overflow: auto; margin-top: 12px; }
+  .cmp-day { border: 1px solid #d8dce2; border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+  .cmp-day-title { font-weight: 700; margin-bottom: 8px; }
+  .cmp-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+  .cmp-col { border: 1px solid #e2e5e8; border-radius: 8px; padding: 8px 10px; background: #fafbfc; font-size: .9rem; }
+  .cmp-head { display: flex; justify-content: space-between; font-size: .8rem; color: #5f6670; margin-bottom: 6px; }
+  .cmp-row { padding: 3px 6px; border-radius: 5px; }
+  .cmp-row.cmp-only { background: #fff3b0; color: #6b5600; font-weight: 600; }
+  .cmp-row.cmp-empty { color: #8e969f; font-style: italic; }
+  .cmp-tot { display: flex; justify-content: space-between; border-top: 1px solid #e2e5e8; margin-top: 6px; padding-top: 6px; font-weight: 700; }
+  .cmp-choice { margin-top: 10px; }
+
+  /* Calcolatrice orari */
+  .calc-controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: end;
+  }
+  .calc-controls input[type="text"] {
+    height: 56px;
+    font-size: 1.2rem;
+  }
+  .calc-btn {
+    width: 64px;
+    height: 56px;
+    padding: 0;
+    font-size: 1.8rem;
+    font-weight: 700;
+    line-height: 1;
+    background: #e8eef8;
+    border-color: #6e88aa;
+    touch-action: manipulation;
+  }
+  .calc-controls .danger { height: 56px; }
+  .calc-result {
+    margin: 16px 0;
+    padding: 12px;
+    border: 1px solid #d8dce2;
+    border-radius: 6px;
+    background: #fafbfc;
+  }
+  .calc-result-value { font-size: 1.8rem; font-weight: 700; }
+  .calc-table { min-width: 360px; }
+  .calc-op { font-weight: 700; font-size: 1.1rem; }
+
+
+  /* ===== Giorno e calendario ===== */
+  .day-layout {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 24px;
+    justify-content: space-between;
+    align-items: flex-start;
+  }
+  .day-main { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+  .day-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .day-title { margin: 0; font-size: 1.3rem; min-width: 250px; text-align: center; }
+  .day-badges { display: flex; flex-wrap: wrap; gap: 6px; min-height: 22px; }
+  .day-badge {
+    display: inline-block; font-size: .75rem; padding: 2px 9px; border-radius: 10px;
+    background: #eef0f3; color: #3c434b;
+  }
+  .day-badge-iris { background: #e3eefc; color: #1e4f9c; }
+  .day-badge-mod { background: #fff0dc; color: #8a4b00; }
+  .day-badge-man { background: #fff0dc; color: #8a4b00; }
+  .day-badge-fest { background: #f3f4f6; color: #6d737b; }
+  .day-badge-today { background: #e6f4ea; color: #176b2f; }
+  .due-row { display: flex; gap: 8px; align-items: center; }
+  .field-hint { font-size: .8rem; color: #5f6670; }
+
+  .calendar { min-width: 290px; }
+  .cal-nav {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 6px; font-weight: 600; text-transform: capitalize;
+  }
+  .cal-nav button { padding: 4px 12px; }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, 40px); gap: 4px; }
+  .cal-head { font-size: .75rem; text-align: center; color: #5f6670; }
+  .cal-day { position: relative; height: 40px; padding: 0; font-size: .9rem; }
+  .cal-day:disabled { opacity: .3; }
+  .cal-day.festivo { background: #f3f4f6; color: #8a1c1c; }
+  .cal-day.selected { background: #1e6fd9; color: #fff; border-color: #1e6fd9; font-weight: 700; }
+  .cal-day.today { outline: 2px solid #1e6fd9; outline-offset: 1px; }
+  .dot {
+    display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+    border: 1px solid #fff;
+  }
+  .cal-day .dot { position: absolute; top: 3px; right: 3px; }
+  .dot-iris { background: #1e6fd9; }
+  .dot-mod { background: #f08c00; }
+  .dot-err { background: #c62828; }
+  .cal-code {
+    position: absolute; bottom: 2px; left: 0; right: 0;
+    font-size: .55rem; line-height: 1; font-weight: 700;
+  }
+  .cal-legend {
+    display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px;
+    font-size: .75rem; color: #5f6670;
+  }
+  .cal-legend span { display: inline-flex; align-items: center; gap: 4px; }
+
+  /* ===== Tabella: origine e giustificativi ===== */
+  td.origin { font-size: .8rem; color: #5f6670; padding-left: 14px; }
+  td.origin-iris { box-shadow: inset 5px 0 0 #1e6fd9; color: #1e6fd9; font-weight: 700; }
+  td.origin-todo { box-shadow: inset 5px 0 0 #f08c00; color: #8a4b00; font-weight: 700; }
+  td.origin-sent { box-shadow: inset 5px 0 0 #7b3fa0; color: #5b2a78; font-weight: 700; }
+  .swatch.todo { background: #f08c00; border-color: #f08c00; }
+  .swatch.sent { background: #7b3fa0; border-color: #7b3fa0; }
+  .dot-sent { background: #7b3fa0; }
+  tr.row-error td.origin { color: #fff; }
+  .tag {
+    font-size: .7rem; margin-left: 6px; padding: 1px 6px; border-radius: 3px;
+    background: #e8eef8; color: #33507a;
+  }
+  .badge {
+    display: inline-block; padding: 2px 9px; border-radius: 10px;
+    color: #fff; font-weight: 700; font-size: .8rem; letter-spacing: .02em;
+  }
+  tr.row-just td { background: #fbfbfd; }
+  td.effect { font-weight: 600; }
+  .excess-note { color: #a40000; font-size: .8rem; margin-left: 6px; font-weight: normal; }
+  .swatch.iris { background: #1e6fd9; border-color: #1e6fd9; }
+
+  /* ===== Riepilogo ===== */
+  .summary-sub { display: block; font-size: .8rem; margin-top: 4px; min-height: 1em; }
+  .cmp-ok { color: #176b2f; }
+  .cmp-diff { color: #b45309; font-weight: 700; }
+  .cmp-info { color: #5f6670; }
+  .summary-value.na { color: #c62828; }
+  .summary-value.reached { font-size: 1.05rem; color: #176b2f; }
+  .warnings { margin: 14px 0 0; padding-left: 20px; font-size: .9rem; }
+  .warnings li { margin: 4px 0; }
+  .warnings li.w-warn { color: #8a1c1c; }
+  .warnings li.w-info { color: #4a5059; }
+
+  /* ===== Varie ===== */
+  select {
+    padding: 8px 10px; border: 1px solid #aeb5bf; border-radius: 5px; font: inherit; background: #fff;
+  }
+  .radio-group label.disabled { opacity: .4; cursor: not-allowed; }
+  #restoreImport { margin-top: 4px; }
+  .paste-zone {
+    border: 2px dashed #aeb5bf; border-radius: 6px; padding: 8px 12px;
+    color: #6d737b; min-width: 200px; font-size: .9rem; cursor: text;
+  }
+  .paste-zone:focus { outline: 2px solid #b9d4ff; }
+  details summary { cursor: pointer; font-weight: 600; }
+  details[open] summary { margin-bottom: 10px; }
+
+  @media (max-width: 900px) {
+    .summary { grid-template-columns: repeat(3, 1fr); }
+  }
+  @media (max-width: 700px) {
+    body { padding: 12px; }
+    .summary { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 450px) {
+    .summary { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>Orario chiaro</h1>
+
+  <!-- Giorno: calendario, navigazione e orario dovuto del giorno (R2, R13) -->
+  <section id="daySection">
+    <div class="day-layout">
+      <div class="day-main">
+        <div class="day-nav">
+          <button id="prevDay" type="button" aria-label="Giorno precedente">◀</button>
+          <h2 id="dayTitle" class="day-title"></h2>
+          <button id="nextDay" type="button" aria-label="Giorno successivo">▶</button>
+          <button id="todayBtn" type="button">Oggi</button>
+        </div>
+        <div id="dayBadges" class="day-badges"></div>
+
+        <div class="field due-field">
+          <label for="dailyDue">Orario dovuto del giorno</label>
+          <div class="due-row">
+            <input id="dailyDue" class="time-input" type="text" inputmode="numeric"
+                   maxlength="5" autocomplete="off" value="07:12" aria-label="Orario dovuto del giorno">
+            <button id="resetDue" type="button" hidden>Ripristina</button>
+          </div>
+          <span id="dueHint" class="field-hint"></span>
+        </div>
+
+        <button id="restoreImport" type="button" class="danger" hidden>Ripristina importazione</button>
+      </div>
+
+      <div class="calendar" aria-label="Calendario">
+        <div class="cal-nav">
+          <button id="calPrevMonth" type="button" aria-label="Mese precedente">‹</button>
+          <span id="calMonthLabel"></span>
+          <button id="calNextMonth" type="button" aria-label="Mese successivo">›</button>
+        </div>
+        <div id="calGrid" class="cal-grid"></div>
+        <div class="cal-legend">
+          <span><i class="dot dot-iris"></i> IRIS</span>
+          <span><i class="dot dot-mod"></i> da inserire / manuale</span>
+          <span><i class="dot dot-sent"></i> in attesa</span>
+          <span><i class="dot dot-err"></i> da controllare</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Inserimento timbratura</h2>
+    <div class="controls">
+      <div class="field">
+        <label for="stampTime">Timbratura</label>
+        <input id="stampTime" class="time-input" type="text" inputmode="numeric"
+               maxlength="5" autocomplete="off" aria-label="Timbratura">
+      </div>
+
+      <div class="field">
+        <label>Verso</label>
+        <div class="radio-group">
+          <label for="stampDirE"><input id="stampDirE" type="radio" name="stampDirection" value="E" checked> E = Entrata</label>
+          <label for="stampDirU"><input id="stampDirU" type="radio" name="stampDirection" value="U"> U = Uscita</label>
+        </div>
+      </div>
+
+      <button id="addStamp" class="primary" type="button" disabled>Inserisci timbratura</button>
+      <button id="addJust" type="button">+ Giustificativo</button>
+      <button id="clearAll" class="danger" type="button">Elimina tutto</button>
+
+      <label class="check" for="recoverDebt">
+        <input id="recoverDebt" type="checkbox">
+        Recupera assenze 9-12
+      </label>
+    </div>
+    <div id="message" class="message" aria-live="polite"></div>
+  </section>
+
+  <!-- Importa da IRIS: percorso guidato a quattro passaggi (R15, R22) -->
+  <section id="irisImport">
+    <h2>Importa da IRIS</h2>
+
+    <div id="importCollapsed" class="import-line" hidden>
+      <span id="importSummary" class="import-ok"></span>
+      <button id="importAgain" type="button">Importa di nuovo</button>
+      <button id="quadBtn" type="button" class="quad-btn">Quadratura cartellino</button>
+    </div>
+
+    <div id="importExpanded">
+      <div class="steps">
+        <div class="step" id="step1">
+          <span class="step-num">1</span>
+          <span class="step-title">In IRIS</span>
+          <span class="mini-chip">Stampa cartellino</span>
+          <span class="mini-chip">apri il PDF</span>
+          <span class="step-err" id="stepErr1"></span>
+        </div>
+        <div class="arrow"><span class="arrow-glyph">→</span><span>PDF aperto</span></div>
+        <div class="step" id="step2">
+          <span class="step-num">2</span>
+          <span class="step-title">Seleziona tutto</span>
+          <span><kbd class="keycap">Ctrl</kbd><span class="plus">+</span><kbd class="keycap">A</kbd></span>
+          <span class="step-cap">nel PDF</span>
+          <span class="step-err" id="stepErr2"></span>
+        </div>
+        <div class="arrow"><span class="arrow-glyph">→</span><span>lascia i tasti</span></div>
+        <div class="step" id="step3">
+          <span class="step-num">3</span>
+          <span class="step-title">Copia</span>
+          <span><kbd class="keycap">Ctrl</kbd><span class="plus">+</span><kbd class="keycap">C</kbd></span>
+          <span class="step-cap">sempre nel PDF</span>
+          <span class="step-err" id="stepErr3"></span>
+        </div>
+        <div class="arrow"><span class="arrow-glyph">→</span><span>torna qui</span></div>
+        <div class="step current" id="step4">
+          <span class="step-num">4</span>
+          <span class="step-title">Importa</span>
+          <button id="importRead" class="primary" type="button">Importa</button>
+          <span class="step-cap">premi il pulsante</span>
+          <span class="step-err" id="stepErr4"></span>
+        </div>
+      </div>
+      <div id="importMessage" class="message" aria-live="polite"></div>
+      <div class="import-notes">
+        <span>🔒 Il testo copiato viene letto e scartato subito: restano solo date, timbrature, giustificativi e totali.</span>
+        <span>ℹ La prima volta il browser chiede il permesso di leggere gli appunti; in Firefox compare un piccolo pulsante "Incolla": cliccalo.</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Timbrature e giustificativi · <span id="tableDayLabel"></span></h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Origine</th>
+            <th>Verso / Tipo</th>
+            <th>Orario</th>
+            <th>Ore lavorate / Effetto</th>
+            <th>Azioni</th>
+          </tr>
+        </thead>
+        <tbody id="stampBody">
+          <tr><td colspan="5" class="empty">Nessuna timbratura né giustificativo per questo giorno.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="legend">
+      <span><i class="swatch iris"></i> Importata da IRIS</span>
+      <span><i class="swatch todo"></i> Da inserire in IRIS</span>
+      <span><i class="swatch sent"></i> In attesa (richiesta inviata)</span>
+      <span><i class="swatch lunch"></i> Intervallo decurtato per pausa pranzo</span>
+      <span><i class="swatch error"></i> Uscita senza entrata / entrata senza uscita</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Riepilogo della giornata lavorativa</h2>
+    <div class="summary">
+      <div class="summary-item">
+        <span class="summary-label">Totale ore di lavoro</span>
+        <span id="totalWork" class="summary-value">00:00</span>
+        <span id="irisCompare" class="summary-sub"></span>
+      </div>
+      <div class="summary-item">
+        <span class="summary-label">Assenze fascia 9-12</span>
+        <span id="debtWindow" class="summary-value">00:00</span>
+      </div>
+      <div class="summary-item">
+        <span class="summary-label">Ore mancanti</span>
+        <span id="debt" class="summary-value">00:00</span>
+      </div>
+      <div class="summary-item">
+        <span class="summary-label">Straordinari</span>
+        <span id="overtime" class="summary-value">00:00</span>
+      </div>
+      <div class="summary-item">
+        <span class="summary-label">Orario di uscita previsto</span>
+        <span id="predictedExit" class="summary-value">–</span>
+      </div>
+      <div class="summary-item">
+        <span class="summary-label">Uscita minima (06:00)</span>
+        <span id="predictedMinExit" class="summary-value">–</span>
+      </div>
+    </div>
+    <ul id="dayWarnings" class="warnings" hidden></ul>
+  </section>
+
+  <!-- Salvataggio locale facoltativo (R19) -->
+  <section id="storage">
+    <h2>Salvataggio</h2>
+    <p class="hint">
+      Facoltativo. Si salvano solo date, orari, giustificativi e impostazioni dei giorni:
+      nessun dato personale. I dati restano su questo computer.
+    </p>
+    <div class="controls">
+      <label class="check" for="autosave">
+        <input id="autosave" type="checkbox">
+        Salva automaticamente in questo browser
+      </label>
+      <button id="saveFile" type="button">Salva su file</button>
+      <button id="loadFileBtn" type="button">Carica da file</button>
+      <input id="loadFile" type="file" accept=".json,application/json" hidden>
+      <button id="clearSaved" class="danger" type="button">Cancella dati salvati</button>
+    </div>
+    <div id="storageMessage" class="message" aria-live="polite"></div>
+  </section>
+
+  <!-- Calcolatrice orari: sezione indipendente, non collegata alle timbrature -->
+  <section id="calculator">
+    <h2>Calcolatrice orari</h2>
+    <div class="calc-controls">
+      <div class="field">
+        <label for="calcTime">Orario</label>
+        <input id="calcTime" class="time-input" type="text" inputmode="numeric"
+               maxlength="5" autocomplete="off" aria-label="Orario da sommare o sottrarre">
+      </div>
+      <button id="calcPlus" class="calc-btn" type="button" disabled aria-label="Somma">+</button>
+      <button id="calcMinus" class="calc-btn" type="button" disabled aria-label="Sottrai">−</button>
+      <button id="calcClear" class="danger" type="button">Azzera calcolatrice</button>
+    </div>
+
+    <div class="calc-result">
+      <span class="summary-label">Risultato</span>
+      <span id="calcResult" class="calc-result-value">00:00</span>
+    </div>
+
+    <div class="table-wrap">
+      <table class="calc-table">
+        <thead>
+          <tr>
+            <th>Operazione</th>
+            <th>Orario</th>
+            <th>Azioni</th>
+          </tr>
+        </thead>
+        <tbody id="calcBody">
+          <tr><td colspan="3" class="empty">Nessun orario inserito.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Strumenti per l'assistenza: esempio filtrato (R20) -->
+  <section id="tools">
+    <details>
+      <summary>Strumenti · esempio filtrato del cartellino (solo se IRIS cambia formato)</summary>
+      <p class="hint">
+        Crea una versione del contenuto copiato <strong>senza dati personali</strong>
+        (restano date, orari, codici e parole del cartellino) da incollare nella chat con Claude.
+        Usa il pulsante, oppure clicca nel riquadro tratteggiato e premi <kbd>Ctrl</kbd>+<kbd>V</kbd>.
+      </p>
+      <div class="controls">
+        <button id="toolsRead" type="button">Crea esempio dagli appunti</button>
+        <div id="toolsPasteZone" class="paste-zone" contenteditable="true" spellcheck="false"
+             aria-label="Incolla qui per creare l'esempio filtrato">Incolla qui (Ctrl+V)</div>
+        <button id="toolsCopy" type="button" disabled>Copia per Claude</button>
+        <button id="toolsClear" type="button" disabled>Cancella anteprima</button>
+      </div>
+      <div id="toolsMessage" class="message" aria-live="polite"></div>
+      <pre id="toolsPreview" class="iris-preview" hidden></pre>
+    </details>
+  </section>
+</div>
+
+<dialog id="editDialog">
+  <form method="dialog" id="editForm">
+    <div class="dialog-body">
+      <h2>Modifica timbratura</h2>
+
+      <div class="field">
+        <label for="editTime">Orario</label>
+        <input id="editTime" class="time-input" type="text" inputmode="numeric"
+               maxlength="5" autocomplete="off">
+      </div>
+
+      <div class="field" style="margin-top:12px;">
+        <label>Verso</label>
+        <div class="radio-group">
+          <label for="editDirE"><input id="editDirE" type="radio" name="editDirection" value="E"> E = Entrata</label>
+          <label for="editDirU"><input id="editDirU" type="radio" name="editDirection" value="U"> U = Uscita</label>
+        </div>
+      </div>
+
+      <div id="editError" class="modal-error" aria-live="polite"></div>
+
+      <div class="dialog-actions">
+        <button id="cancelEdit" type="button">Annulla</button>
+        <button id="confirmEdit" class="primary" type="button">Conferma</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="quadDialog" class="wide-dialog">
+  <div class="dialog-body">
+    <div class="quad-top">
+      <h2 id="quadTitle"></h2>
+      <button id="quadCopy" type="button">Copia elenchi</button>
+    </div>
+    <p class="hint">Differenze tra la tua versione e l'ultima importazione da IRIS, nel mese del giorno visualizzato.
+      Spunta "inviata" quando hai fatto la richiesta in IRIS: la riga sparisce da sola quando IRIS si allinea.</p>
+    <div id="quadMessage" class="message" aria-live="polite"></div>
+    <div id="quadBody"></div>
+    <div class="dialog-actions">
+      <button id="quadClose" class="primary" type="button">Chiudi</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="conflictDialog" class="wide-dialog">
+  <div class="dialog-body">
+    <h2 id="conflictTitle"></h2>
+    <p class="hint">Per ogni giorno scegli quale versione tenere. Gli altri giorni vengono importati normalmente.</p>
+    <div class="controls">
+      <button id="conflictAllMine" type="button">Tieni tutte le mie</button>
+      <button id="conflictAllIris" type="button">Usa tutte quelle di IRIS</button>
+    </div>
+    <div id="conflictList"></div>
+    <div class="dialog-actions">
+      <button id="conflictCancel" type="button">Annulla importazione</button>
+      <button id="conflictApply" class="primary" type="button">Applica scelte</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="justDialog">
+  <form method="dialog" id="justForm">
+    <div class="dialog-body">
+      <h2 id="justTitle">Aggiungi giustificativo</h2>
+
+      <div class="field">
+        <label for="justCode">Tipo</label>
+        <select id="justCode">
+          <option value="PB">PB — Permesso breve</option>
+          <option value="RECPB">RECPB — Recupero permesso breve</option>
+          <option value="TRASA">TRASA — Trasferta</option>
+          <option value="FERIE">FERIE — Ferie</option>
+          <option value="LA">LA — Lavoro agile</option>
+          <option value="RCOMS">RCOMS — Recupero compensativo</option>
+          <option value="MVISM">MVISM — Visita medica</option>
+        </select>
+        <span id="justHint" class="field-hint"></span>
+      </div>
+
+      <div class="field" style="margin-top:12px;">
+        <label>Forma</label>
+        <div class="radio-group">
+          <label for="justKind_interval"><input id="justKind_interval" type="radio" name="justKind" value="interval"> Intervallo</label>
+          <label for="justKind_duration"><input id="justKind_duration" type="radio" name="justKind" value="duration"> Durata</label>
+          <label for="justKind_day"><input id="justKind_day" type="radio" name="justKind" value="day"> Giornata intera</label>
+        </div>
+      </div>
+
+      <div id="justIntervalFields" class="controls" style="margin-top:12px;">
+        <div class="field">
+          <label for="justStart">Dalle</label>
+          <input id="justStart" class="time-input" type="text" inputmode="numeric" maxlength="5" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="justEnd">Alle</label>
+          <input id="justEnd" class="time-input" type="text" inputmode="numeric" maxlength="5" autocomplete="off">
+        </div>
+      </div>
+
+      <div id="justDurationFields" class="field" style="margin-top:12px;" hidden>
+        <label for="justDuration">Durata</label>
+        <input id="justDuration" class="time-input" type="text" inputmode="numeric" maxlength="5" autocomplete="off">
+      </div>
+
+      <div id="justError" class="modal-error" aria-live="polite"></div>
+
+      <div class="dialog-actions">
+        <button id="cancelJust" type="button">Annulla</button>
+        <button id="confirmJust" class="primary" type="button">Conferma</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<script>
+/* Regole, struttura e casi di test: vedere la documentazione in testa al file. */
+"use strict";
+
+/* ================================================================== */
+/*  COSTANTI                                                           */
+/* ================================================================== */
+
+const DEFAULT_DUE = 7 * 60 + 12;          /* 07:12 dovuto standard e soglia straordinari */
+const MIN_DAY = 6 * 60;                   /* 06:00 minimo giornaliero / continuato */
+const LUNCH_START = 12 * 60;              /* 12:00 */
+const LUNCH_END = 14 * 60 + 59;           /* 14:59 */
+const LUNCH_LEN = 30;                     /* pausa pranzo minima */
+const MANDATORY_WINDOW_START = 9 * 60;    /* 09:00 */
+const MANDATORY_WINDOW_END = 12 * 60;     /* 12:00 */
+const DAY_END = 24 * 60;
+
+const STORAGE_KEY = "ravda-timbrature-dati-v1";
+const STORAGE_FLAG = "ravda-timbrature-salvataggio-automatico";
+
+/*
+ * Tipi di giustificativo (R16).
+ * effect: "cover" = copre tempo (si somma), "work" = conta come lavoro
+ * (unito alle timbrature), "subtract" = toglie tempo (RECPB).
+ * kinds: forme ammesse ("interval" = dalle/alle, "duration" = durata,
+ * "day" = giornata intera).
+ */
+const JUST_TYPES = {
+  PB:    { label: "Permesso breve",              effect: "cover",    kinds: ["interval", "duration"],        color: "#7b3fa0" },
+  RECPB: { label: "Recupero permesso breve",     effect: "subtract", kinds: ["interval", "duration"],        color: "#b4530b" },
+  TRASA: { label: "Trasferta",                   effect: "work",     kinds: ["interval"],                    color: "#0f7d7a" },
+  FERIE: { label: "Ferie",                       effect: "cover",    kinds: ["interval", "duration", "day"], color: "#2e7d32", min: 120 },
+  LA:    { label: "Lavoro agile",                effect: "cover",    kinds: ["day"],                         color: "#3949ab" },
+  RCOMS: { label: "Recupero compensativo",       effect: "cover",    kinds: ["interval", "duration", "day"], color: "#6d4c41" },
+  MVISM: { label: "Visita medica",               effect: "cover",    kinds: ["interval", "duration", "day"], color: "#c2185b" }
+};
+
+function justType(code) {
+  return JUST_TYPES[code] || {
+    label: "Codice non gestito", effect: "cover",
+    kinds: ["interval", "duration", "day"], color: "#616161", unknown: true
+  };
+}
+
+const KIND_LABEL = { interval: "Intervallo", duration: "Durata", day: "Giornata intera" };
+const WEEKDAYS_LONG = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
+const MONTH_NAMES = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio",
+  "agosto", "settembre", "ottobre", "novembre", "dicembre"];
+
+/* ================================================================== */
+/*  STATO                                                              */
+/* ================================================================== */
+
+/*
+ * days: chiave "AAAA-MM-GG" -> giornata:
+ * {
+ *   key, due (minuti), dueManual (bool), recover (bool, checkbox),
+ *   stamps: [{ id, time, direction "E"|"U", auto, service, iris, conflict }],
+ *   justs:  [{ id, code, kind, start, end, minutes, auto, iris }],
+ *   iris: null | { snapshot: { stamps, justs }, due, hlav, flex, festivo, notes }
+ * }
+ * auto = true solo per dati importati da IRIS e mai modificati.
+ * iris (sulla singola voce) = valore originale IRIS se la voce è stata
+ * modificata (diventata manuale), per il tooltip.
+ * conflict = campo storico, non più usato (sempre null).
+ */
+let days = {};
+let currentKey = todayKey();
+let nextId = 1;
+let lastInsertedDirection = "E";
+let editingId = null;
+let editingJustId = null;
+let calMonth = null;   /* { y, m } mese visualizzato nel calendario */
+
+const $ = id => document.getElementById(id);
+
+/* ================================================================== */
+/*  UTILITÀ ORARI E DATE                                               */
+/* ================================================================== */
+
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+function formatMinutes(total) {
+  total = Math.max(0, Math.round(total));
+  return pad2(Math.floor(total / 60)) + ":" + pad2(total % 60);
+}
+
+function parseTime(value) {
+  if (!/^\d{2}:\d{2}$/.test(value)) return null;
+  const h = Number(value.slice(0, 2));
+  const m = Number(value.slice(3, 5));
+  if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return h * 60 + m;
+}
+
+function todayKey() {
+  const d = new Date();
+  return keyFromYMD(d.getFullYear(), d.getMonth() + 1, d.getDate());
+}
+
+function keyFromYMD(y, m, d) {
+  return y + "-" + pad2(m) + "-" + pad2(d);
+}
+
+function parseKey(key) {
+  const [y, m, d] = key.split("-").map(Number);
+  return { y, m, d };
+}
+
+function dateFromKey(key) {
+  const { y, m, d } = parseKey(key);
+  return new Date(y, m - 1, d);
+}
+
+function formatDateLong(key) {
+  const { y, m, d } = parseKey(key);
+  return WEEKDAYS_LONG[dateFromKey(key).getDay()] + " " + pad2(d) + "/" + pad2(m) + "/" + y;
+}
+
+function formatDateShort(key) {
+  const { y, m, d } = parseKey(key);
+  return pad2(d) + "/" + pad2(m) + "/" + y;
+}
+
+function isWeekend(key) {
+  const wd = dateFromKey(key).getDay();
+  return wd === 0 || wd === 6;
+}
+
+/* ================================================================== */
+/*  INTERVALLI                                                         */
+/* ================================================================== */
+
+function overlapMinutes(aStart, aEnd, bStart, bEnd) {
+  return Math.max(0, Math.min(aEnd, bEnd) - Math.max(aStart, bStart));
+}
+
+/* Unione di intervalli [a, b]; intervalli che si toccano vengono uniti. */
+function unionIv(list) {
+  const s = list.filter(([a, b]) => b > a).map(([a, b]) => [a, b]).sort((x, y) => x[0] - y[0]);
+  const out = [];
+  for (const [a, b] of s) {
+    if (out.length && a <= out[out.length - 1][1]) {
+      out[out.length - 1][1] = Math.max(out[out.length - 1][1], b);
+    } else {
+      out.push([a, b]);
+    }
+  }
+  return out;
+}
+
+/* Parti di "list" non coperte da "minus". */
+function subtractIv(list, minus) {
+  let res = unionIv(list);
+  for (const [c, d] of unionIv(minus)) {
+    const next = [];
+    for (const [a, b] of res) {
+      if (d <= a || c >= b) { next.push([a, b]); continue; }
+      if (c > a) next.push([a, c]);
+      if (d < b) next.push([d, b]);
+    }
+    res = next;
+  }
+  return res;
+}
+
+function lengthIv(list) {
+  return list.reduce((s, [a, b]) => s + (b - a), 0);
+}
+
+function overlapIv(list, start, end) {
+  return list.reduce((s, [a, b]) => s + overlapMinutes(a, b, start, end), 0);
+}
+
+/* ================================================================== */
+/*  GIORNATE                                                           */
+/* ================================================================== */
+
+function newDay(key) {
+  return { key, due: DEFAULT_DUE, dueManual: false, recover: false, stamps: [], justs: [], iris: null, sent: {} };
+}
+
+function getDay(key = currentKey) {
+  if (!days[key]) days[key] = newDay(key);
+  return days[key];
+}
+
+function dayHasContent(day) {
+  return !!day && (day.stamps.length > 0 || day.justs.length > 0);
+}
+
+/*
+ * Una giornata importata è "modificata" se timbrature, giustificativi o
+ * orario dovuto differiscono da quanto importato da IRIS.
+ */
+function isDayModified(day) {
+  if (!day.iris) return false;
+  return localOps(day).length > 0 || day.due !== day.iris.due;
+}
+
+/* ================================================================== */
+/*  MODIFICHE LOCALI E RICONCILIAZIONE CON IRIS (R24)                  */
+/* ================================================================== */
+
+/* Chiavi di identità delle voci (stesso dato = stessa chiave). */
+function stampKey(s) {
+  return s.direction + s.time + (s.service ? "s" : "");
+}
+
+function justKey(j) {
+  return [j.code, j.kind, j.start ?? "", j.end ?? "", j.minutes ?? ""].join(":");
+}
+
+function itemKey(kind, x) {
+  return kind === "S" ? stampKey(x) : justKey(x);
+}
+
+/*
+ * Modifiche locali rispetto all'ultima importazione, come operazioni:
+ *  add (voce aggiunta), mod (voce IRIS corretta: orig -> cur),
+ *  del (voce IRIS cancellata). Ogni operazione ha una chiave "key" usata
+ *  anche per la spunta "richiesta inviata" (day.sent).
+ * Per un giorno mai importato non ci sono operazioni.
+ */
+function localOps(day) {
+  if (!day.iris) return [];
+  const ops = [];
+  for (const [kind, list, snap] of [["S", day.stamps, day.iris.snapshot.stamps], ["J", day.justs, day.iris.snapshot.justs]]) {
+    const remaining = new Map();
+    for (const o of snap) {
+      const k = itemKey(kind, o);
+      remaining.set(k, (remaining.get(k) || 0) + 1);
+    }
+    const take = k => { if (remaining.get(k) > 0) { remaining.set(k, remaining.get(k) - 1); return true; } return false; };
+    for (const it of list) if (it.auto) take(itemKey(kind, it));
+    for (const it of list) {
+      if (it.auto) continue;
+      if (it.iris) {
+        take(itemKey(kind, it.iris));
+        ops.push({ type: "mod", kind, item: it, orig: it.iris, cur: it,
+          key: "mod:" + kind + ":" + itemKey(kind, it.iris) + ">" + itemKey(kind, it) });
+      } else {
+        ops.push({ type: "add", kind, item: it, cur: it, key: "add:" + kind + ":" + itemKey(kind, it) });
+      }
+    }
+    for (const o of snap) {
+      const k = itemKey(kind, o);
+      if (remaining.get(k) > 0) {
+        remaining.set(k, remaining.get(k) - 1);
+        ops.push({ type: "del", kind, orig: o, key: "del:" + kind + ":" + k });
+      }
+    }
+  }
+  return ops;
+}
+
+/* Chiave dell'operazione legata a una voce manuale (per stato e spunta). */
+function itemOpKey(kind, it) {
+  return it.iris
+    ? "mod:" + kind + ":" + itemKey(kind, it.iris) + ">" + itemKey(kind, it)
+    : "add:" + kind + ":" + itemKey(kind, it);
+}
+
+/*
+ * Stato di una voce (R24): "iris" (dato IRIS), "manual" (giorno mai
+ * importato), "todo" (da inserire in IRIS), "sent" (richiesta inviata,
+ * in attesa).
+ */
+function itemState(day, kind, it) {
+  if (it.auto) return "iris";
+  if (!day.iris) return "manual";
+  return (day.sent || {})[itemOpKey(kind, it)] ? "sent" : "todo";
+}
+
+function describeItem(kind, x) {
+  return kind === "S" ? x.direction + " " + formatMinutes(x.time) : x.code + " " + justTimeText(x);
+}
+
+/*
+ * Riconciliazione a tre vie di un giorno (R24): vecchia importazione,
+ * versione locale e nuova importazione "info".
+ * Per ogni voce: non toccata -> valore IRIS nuovo; corretta e IRIS ha il
+ * valore corretto -> accettata (torna IRIS); corretta e IRIS ha il vecchio
+ * valore -> in attesa (resta la correzione); IRIS ha un terzo valore ->
+ * conflitto (il giorno non viene toccato).
+ * planReconcile non modifica nulla: restituisce
+ * { stamps, justs, accepted: [descrizioni], conflict: bool };
+ * applyReconcile applica il piano.
+ */
+function planReconcile(day, info) {
+  const ops = day.iris
+    ? localOps(day)
+    : [...day.stamps.map(it => ({ type: "add", kind: "S", item: it, cur: it })),
+       ...day.justs.map(it => ({ type: "add", kind: "J", item: it, cur: it }))];
+
+  const res = { S: cloneSnapshotStamps(info.snapshot.stamps), J: cloneSnapshotJusts(info.snapshot.justs) };
+  const has = (kind, x) => res[kind].some(r => r.auto && itemKey(kind, r) === itemKey(kind, x));
+  const drop = (kind, x) => {
+    const i = res[kind].findIndex(r => r.auto && itemKey(kind, r) === itemKey(kind, x));
+    if (i >= 0) res[kind].splice(i, 1);
+  };
+  const manualCopy = (kind, it, orig) => ({ ...it, id: nextId++, auto: false, iris: orig || null, conflict: null });
+
+  const accepted = [];
+  for (const op of ops) {
+    if (op.type === "add") {
+      if (has(op.kind, op.cur)) { if (day.iris) accepted.push(describeItem(op.kind, op.cur)); }
+      else res[op.kind].push(manualCopy(op.kind, op.item, null));
+    } else if (op.type === "mod") {
+      if (has(op.kind, op.cur)) accepted.push(describeItem(op.kind, op.cur));
+      else if (has(op.kind, op.orig)) {
+        drop(op.kind, op.orig);
+        res[op.kind].push(manualCopy(op.kind, op.item, op.orig));
+      } else return { stamps: null, justs: null, accepted: [], conflict: true };
+    } else if (op.type === "del") {
+      if (has(op.kind, op.orig)) drop(op.kind, op.orig);
+      else accepted.push("annullata " + describeItem(op.kind, op.orig));
+    }
+  }
+
+  return { stamps: res.S, justs: res.J, accepted, conflict: false };
+}
+
+function applyReconcile(day, info, plan) {
+  day.stamps = plan.stamps;
+  day.justs = plan.justs;
+  day.iris = info;
+  if (!day.dueManual) day.due = info.due;
+  pruneSent(day);
+}
+
+/*
+ * Conflitto risolto con "Tieni la mia" (R25): la versione locale resta
+ * com'è, ma viene riferita alla nuova importazione. Le voci uguali a IRIS
+ * tornano automatiche, le altre diventano modifiche da inserire e le voci
+ * IRIS assenti in locale risultano cancellazioni.
+ */
+function keepLocalVersion(day, info) {
+  const pool = { S: info.snapshot.stamps.map(x => stampKey(x)), J: info.snapshot.justs.map(x => justKey(x)) };
+  const rebase = (kind, list) => list.map(it => {
+    const i = pool[kind].indexOf(itemKey(kind, it));
+    if (i >= 0) { pool[kind].splice(i, 1); return { ...it, auto: true, iris: null }; }
+    return { ...it, auto: false, iris: null };
+  });
+  day.stamps = rebase("S", day.stamps);
+  day.justs = rebase("J", day.justs);
+  day.iris = info;
+  if (!day.dueManual) day.due = info.due;
+  pruneSent(day);
+}
+
+/* Toglie le spunte "richiesta inviata" di operazioni che non esistono più. */
+function pruneSent(day) {
+  const keys = new Set(localOps(day).map(o => o.key));
+  const sent = day.sent || {};
+  day.sent = Object.fromEntries(Object.entries(sent).filter(([k]) => keys.has(k)));
+}
+
+/* Giorni selezionabili: importati, con dati, oggi e quello corrente. */
+function availableKeys() {
+  const set = new Set(Object.keys(days).filter(k => days[k].iris || dayHasContent(days[k]) || days[k].dueManual));
+  set.add(todayKey());
+  set.add(currentKey);
+  return [...set].sort();
+}
+
+/* ================================================================== */
+/*  ANALISI DI UNA GIORNATA (tutti i calcoli, R3-R10, R16-R18)         */
+/* ================================================================== */
+
+/*
+ * Accoppia le timbrature ordinate:
+ * - ogni ENTRATA apre un intervallo;
+ * - una seconda ENTRATA consecutiva sostituisce la precedente, che resta
+ *   "entrata senza uscita" (sbilanciata);
+ * - ogni USCITA chiude l'intervallo aperto;
+ * - una USCITA senza ENTRATA aperta è "uscita senza entrata" (sbilanciata).
+ * L'ultima ENTRATA ancora aperta (openEntry) NON è sbilanciata.
+ */
+/*
+ * Ordine delle timbrature (R3): per orario; nello stesso minuto prima
+ * l'USCITA e poi l'ENTRATA (si chiude un periodo e se ne apre un altro).
+ */
+function compareStamps(a, b) {
+  return a.time - b.time || (a.direction === "U" ? 0 : 1) - (b.direction === "U" ? 0 : 1);
+}
+
+function pairStamps(ordered) {
+  const pairs = [];
+  const unmatchedExits = new Set();
+  const unmatchedEntries = new Set();
+  let entry = null;
+
+  for (const stamp of ordered) {
+    if (stamp.direction === "E") {
+      if (entry !== null) unmatchedEntries.add(entry.id);
+      entry = stamp;
+    } else if (entry !== null) {
+      pairs.push({ entry, exit: stamp });
+      entry = null;
+    } else {
+      unmatchedExits.add(stamp.id);
+    }
+  }
+
+  return { pairs, unmatchedExits, unmatchedEntries, openEntry: entry };
+}
+
+function isSixHourException(ordered, due) {
+  if (due !== MIN_DAY) return false;
+  if (ordered.length !== 2) return false;
+  if (ordered[0].direction !== "E" || ordered[1].direction !== "U") return false;
+  return ordered[1].time - ordered[0].time === MIN_DAY;
+}
+
+/*
+ * Pausa pranzo (R4): si attiva alla fine del primo periodo coperto
+ * (lavoro, trasferta o giustificativo a intervallo) che termina tra
+ * 12:00 e 14:59 e dura 30 minuti da lì.
+ */
+function lunchInterval(ordered, blocks, due) {
+  if (isSixHourException(ordered, due)) return null;
+  const end = blocks.map(b => b[1]).find(t => t >= LUNCH_START && t <= LUNCH_END);
+  return end === undefined ? null : { start: end, end: end + LUNCH_LEN };
+}
+
+/*
+ * Analisi completa della giornata: unico punto di calcolo, usato da
+ * tabella, riepilogo, calendario e avvisi.
+ */
+function analyzeDay(day) {
+  const due = day.due;
+  const ordered = [...day.stamps].sort(compareStamps);
+  const { pairs, unmatchedExits, unmatchedEntries, openEntry } = pairStamps(ordered);
+
+  const justs = [...day.justs].sort((a, b) => (a.start ?? -1) - (b.start ?? -1) || a.id - b.id);
+  const ggJusts = justs.filter(j => j.kind === "day");
+  const workJusts = justs.filter(j => j.kind === "interval" && justType(j.code).effect === "work");
+  const coverIvJusts = justs.filter(j => j.kind === "interval" && justType(j.code).effect === "cover");
+  const coverDurJusts = justs.filter(j => j.kind === "duration" && justType(j.code).effect === "cover");
+  const subJusts = justs.filter(j => justType(j.code).effect === "subtract");
+
+  /* Lavoro = coppie di timbrature unite alle trasferte (senza doppioni). */
+  const pairIv = pairs.map(p => [p.entry.time, p.exit.time]);
+  const workIv = unionIv([...pairIv, ...workJusts.map(j => [j.start, j.end])]);
+
+  /* Giustificativi a intervallo: solo la parte non già lavorata. */
+  const coverParts = new Map();
+  let coveredSoFar = [];
+  for (const j of coverIvJusts) {
+    const part = subtractIv([[j.start, j.end]], [...workIv, ...coveredSoFar]);
+    coverParts.set(j.id, part);
+    coveredSoFar = unionIv([...coveredSoFar, ...part]);
+  }
+  const coverOnly = coveredSoFar;
+
+  const blocks = unionIv([...workIv, ...coverOnly]);
+  const lunch = lunchInterval(ordered, blocks, due);
+  const lunchOverlap = list => lunch ? overlapIv(list, lunch.start, lunch.end) : 0;
+
+  /* Ore lavorate nette (timbrature + trasferte, pausa sottratta). */
+  const workedNet = lengthIv(workIv) - lunchOverlap(workIv);
+
+  /* Effetto di ogni voce (per la tabella). */
+  const effects = new Map();   /* id -> { minutes, excess, note } */
+
+  /* Trasferte: minuti aggiunti oltre le timbrature. */
+  let workSoFar = unionIv(pairIv);
+  for (const j of workJusts) {
+    const part = subtractIv([[j.start, j.end]], workSoFar);
+    effects.set(j.id, { minutes: lengthIv(part) - lunchOverlap(part), excess: 0 });
+    workSoFar = unionIv([...workSoFar, ...part]);
+  }
+
+  /* Giustificativi a intervallo: parte dentro 9-12 (sempre) e fuori. */
+  let insideTotal = 0;
+  const outsideList = [];
+  for (const j of coverIvJusts) {
+    const part = coverParts.get(j.id);
+    const inside = overlapIv(part, MANDATORY_WINDOW_START, MANDATORY_WINDOW_END);
+    const outside = lengthIv(part) - inside - lunchOverlap(part);
+    insideTotal += inside;
+    outsideList.push({ j, inside, outside });
+  }
+
+  const ggTotal = ggJusts.length * DEFAULT_DUE;
+  const subTotal = subJusts.reduce((s, j) =>
+    s + (j.kind === "interval" ? j.end - j.start : (j.minutes || 0)), 0);
+
+  /*
+   * Regola anti-straordinario (R17): la parte fuori 9-12 dei giustificativi
+   * e le durate contano solo fino a raggiungere 07:12.
+   */
+  const base = workedNet + insideTotal + ggTotal - subTotal;
+  let room = Math.max(0, DEFAULT_DUE - base);
+  let allocated = 0;
+  for (const o of outsideList) {
+    const use = Math.min(o.outside, room);
+    room -= use;
+    allocated += use;
+    effects.set(o.j.id, { minutes: o.inside + use, excess: o.outside - use });
+  }
+  for (const j of coverDurJusts) {
+    const mins = j.minutes || 0;
+    const use = Math.min(mins, room);
+    room -= use;
+    allocated += use;
+    effects.set(j.id, { minutes: use, excess: mins - use });
+  }
+  for (const j of ggJusts) effects.set(j.id, { minutes: DEFAULT_DUE, excess: 0 });
+  for (const j of subJusts) {
+    effects.set(j.id, { minutes: -(j.kind === "interval" ? j.end - j.start : (j.minutes || 0)), excess: 0 });
+  }
+
+  const total = Math.max(0, base + allocated);
+
+  /* Ore nette per coppia di timbrature (tabella). */
+  const intervals = pairs.map(p => {
+    const gross = p.exit.time - p.entry.time;
+    const deduction = lunch ? overlapMinutes(p.entry.time, p.exit.time, lunch.start, lunch.end) : 0;
+    return { entry: p.entry, exit: p.exit, gross, deduction, net: Math.max(0, gross - deduction) };
+  });
+
+  const openDeduction = (openEntry && lunch)
+    ? overlapMinutes(openEntry.time, Infinity, lunch.start, lunch.end)
+    : 0;
+
+  const hasContent = ordered.length > 0 || justs.length > 0;
+
+  /*
+   * Assenze fascia 9-12 (R7): parte della fascia non coperta da lavoro,
+   * trasferte, giustificativi a intervallo o presenza in corso.
+   * openTime: presenza ipotizzata da quell'orario in poi.
+   */
+  const windowAbsWith = openTime => {
+    if (!hasContent || ggJusts.length) return 0;
+    const presence = unionIv([...workIv, ...coverOnly,
+      ...(openTime !== null && openTime !== undefined ? [[openTime, DAY_END]] : [])]);
+    return Math.max(0, (MANDATORY_WINDOW_END - MANDATORY_WINDOW_START) -
+      overlapIv(presence, MANDATORY_WINDOW_START, MANDATORY_WINDOW_END));
+  };
+  const windowAbs = windowAbsWith(openEntry ? openEntry.time : null);
+
+  return {
+    day, due, ordered, pairs, intervals, unmatchedExits, unmatchedEntries, openEntry,
+    openDeduction, lunch, workIv, coverOnly, justs, ggJusts, effects, total,
+    windowAbs, windowAbsWith, hasContent
+  };
+}
+
+/* Ore mancanti al dovuto del giorno (R8). */
+function missingMinutes(a) {
+  return Math.max(0, a.due - a.total);
+}
+
+/* Straordinari (R9): eccedenza oltre 07:12 con la fascia 9-12 considerata coperta. */
+function overtimeMinutes(a) {
+  return Math.max(0, a.total + a.windowAbs - DEFAULT_DUE);
+}
+
+/*
+ * Orario di uscita per raggiungere "target" minuti (R10):
+ * target = dovuto del giorno (uscita prevista) oppure 06:00 (uscita minima).
+ * Restituisce { state: "time", value } | { state: "reached" } | { state: "na" }.
+ */
+function computeExit(a, target, recover) {
+  if (target <= 0) return { state: "na" };
+
+  const ordered = a.ordered;
+  const last = ordered[ordered.length - 1];
+  const lastIsExit = !!last && last.direction === "U";
+  const singlePair = lastIsExit && a.pairs.length === 1 && a.pairs[0].exit.id === last.id;
+
+  /* Con ultima USCITA si ipotizza il rientro immediato. */
+  const win = lastIsExit ? a.windowAbsWith(last.time) : a.windowAbs;
+
+  let remaining = target - a.total;
+  if (!recover) remaining -= win;
+  if (remaining <= 0) return a.hasContent ? { state: "reached" } : { state: "na" };
+  if (!last) return { state: "na" };
+
+  let start = last.time;
+
+  /* Singola coppia con obiettivo 06:00: continuato, nessuna pausa. */
+  if (singlePair && target === MIN_DAY) {
+    return { state: "time", value: (start + remaining) % DAY_END };
+  }
+
+  const lunch = a.lunch;
+  if (lunch && start >= lunch.start && start < lunch.end) start = lunch.end;
+
+  let predicted = start + remaining;
+
+  /* Pausa non ancora fatta: sempre 30 minuti, tranne obiettivo 06:00. */
+  if (!lunch && target !== MIN_DAY) predicted += LUNCH_LEN;
+
+  return { state: "time", value: predicted % DAY_END };
+}
+
+/*
+ * Avvisi della giornata (R18). level: "warn" (problema) o "info".
+ */
+function dayWarnings(a) {
+  const day = a.day;
+  const list = [];
+  const isPast = day.key < todayKey();
+  const hasStamps = a.ordered.length > 0;
+
+  if (a.unmatchedExits.size || a.unmatchedEntries.size) {
+    list.push({ level: "warn", text: "Timbrature sbilanciate (righe in rosso)." });
+  }
+
+  for (const j of a.justs) {
+    const t = justType(j.code);
+    const eff = a.effects.get(j.id);
+    if (t.unknown) {
+      list.push({ level: "warn", text: "Codice " + j.code + " non gestito: considerato come copertura di tempo." });
+    }
+    if (t.min && j.kind !== "day") {
+      const mins = j.kind === "interval" ? j.end - j.start : j.minutes;
+      if (mins < t.min) {
+        list.push({ level: "warn", text: j.code + " di " + formatMinutes(mins) + ": la durata minima è " + formatMinutes(t.min) + "." });
+      }
+    }
+    if (eff && eff.excess > 0) {
+      list.push({ level: "warn", text: j.code + " eccedente di " + formatMinutes(eff.excess) +
+        ": fuori dalla fascia 9-12 non può generare straordinari, va ridotto." });
+    }
+  }
+
+  /*
+   * Trasferte e timbrature per servizio (R23): la trasferta prevale nei
+   * calcoli; qui si segnalano le situazioni strane.
+   * a) timbratura per servizio non coperta da nessun TRASA (estremi compresi);
+   * b) timbratura normale strettamente dentro un TRASA.
+   */
+  const trasa = a.justs.filter(j => j.code === "TRASA" && j.kind === "interval");
+  const dirName = s => (s.direction === "E" ? "Entrata" : "Uscita");
+  a.ordered.forEach((st, i) => {
+    if (st.service) {
+      if (!trasa.some(j => st.time >= j.start && st.time <= j.end)) {
+        const partner = st.direction === "U" ? a.ordered[i + 1] : a.ordered[i - 1];
+        const mixed = partner && partner.direction !== st.direction && !partner.service;
+        list.push({ level: "warn", text: dirName(st) + " per servizio " + formatMinutes(st.time) +
+          " non coperta da trasferta: inserisci il TRASA che copre l'intervallo" +
+          (mixed ? " (l'" + dirName(partner).toLowerCase() + " delle " + formatMinutes(partner.time) +
+            " non è per servizio: verifica le timbrature in IRIS)." : ".") });
+      }
+    } else {
+      const inside = trasa.find(j => st.time > j.start && st.time < j.end);
+      if (inside) {
+        list.push({ level: "warn", text: dirName(st) + " " + formatMinutes(st.time) + " dentro la trasferta " +
+          formatMinutes(inside.start) + "–" + formatMinutes(inside.end) +
+          ": sovrapposizione parziale, verifica gli orari." });
+      }
+    }
+  });
+
+  if (a.ggJusts.length && (hasStamps || a.justs.length > a.ggJusts.length)) {
+    list.push({ level: "warn", text: "Giornata intera (" + a.ggJusts.map(j => j.code).join(", ") +
+      ") insieme ad altre timbrature o giustificativi." });
+  }
+
+  if (isPast && a.hasContent && !a.ggJusts.length && day.due > 0) {
+    if (a.total < MIN_DAY) {
+      list.push({ level: "warn", text: "Sotto le 06:00: per arrivarci serve un giustificativo di " +
+        formatMinutes(MIN_DAY - a.total) + "." });
+    }
+    if (a.windowAbs > 0) {
+      list.push({ level: "warn", text: "Assenze nella fascia 9-12 non giustificate: " + formatMinutes(a.windowAbs) + "." });
+    }
+  }
+
+  /*
+   * Uscita minima dopo l'uscita prevista: succede senza spunta, perché la
+   * prevista considera coperte da permesso le assenze 9-12 e la minima no.
+   */
+  if (!day.recover && a.windowAbs > 0) {
+    const prev = computeExit(a, day.due, false);
+    const min = computeExit(a, MIN_DAY, true);
+    if (min.state === "time" &&
+        (prev.state === "reached" || (prev.state === "time" && min.value > prev.value))) {
+      list.push({ level: "warn", text: "Uscita minima (" + formatMinutes(min.value) + ") dopo l'uscita prevista (" +
+        (prev.state === "time" ? formatMinutes(prev.value) : "dovuto raggiunto") +
+        "): la prevista conta come coperte da permesso le assenze 9-12 (" + formatMinutes(a.windowAbs) +
+        "), ma per le 06:00 servono ore effettive o giustificativi inseriti." });
+    }
+  }
+
+  if (day.iris) {
+    for (const n of day.iris.notes) list.push({ level: "info", text: "IRIS: " + n });
+  }
+
+  return list;
+}
+
+/* Stato sintetico per il calendario. */
+function dayStatus(key) {
+  const day = days[key];
+  if (!day) return "";
+  const a = analyzeDay(day);
+  if (dayWarnings(a).some(w => w.level === "warn")) return "err";
+  if (day.iris && isDayModified(day)) {
+    const ops = localOps(day);
+    return ops.length && ops.every(o => (day.sent || {})[o.key]) ? "sent" : "mod";
+  }
+  if (!day.iris && dayHasContent(day)) return "mod";
+  if (day.iris && dayHasContent(day)) return "iris";
+  return "";
+}
+
+/* ================================================================== */
+/*  RICONOSCIMENTO DEL TESTO COPIATO DAL PDF "STAMPA CARTELLINO" (R15) */
+/* ================================================================== */
+
+const MONTHS_IT = { gennaio: 1, febbraio: 2, marzo: 3, aprile: 4, maggio: 5, giugno: 6, luglio: 7,
+  agosto: 8, settembre: 9, ottobre: 10, novembre: 11, dicembre: 12 };
+
+function hhmmToMin(s) {
+  return Number(s.slice(0, 2)) * 60 + Number(s.slice(2, 4));
+}
+
+function dottedToMin(s) {
+  const neg = s.startsWith("-");
+  const [h, m] = s.replace("-", "").split(".").map(Number);
+  return (neg ? -1 : 1) * (h * 60 + m);
+}
+
+/*
+ * Analizza il testo (anche più mesi, da Firefox o Acrobat) e restituisce
+ * { days: [...], months: [...] } oppure { error }.
+ * Il testo originale non viene conservato.
+ */
+function parseIrisPdfText(text) {
+  const lines = text.replace(/ /g, " ").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const dayRe = /^(lu|ma|me|gi|ve|sa|do)\s*(\*)?\s*(\d{1,2})(?=\s|$)(.*)$/i;
+  /* Totali di giornata: sempre 2 cifre per le ore (anche se attaccati: "07.1700.05"). */
+  const numRe = /-?\d{2}\.\d{2}/g;
+  const hasNumbers = s => /\d{2}\.\d{2}/.test(s);
+  /* Riga dei totali del mese: solo numeri e almeno 3 valori ("146.3205.09 -02.37"). */
+  const isMonthTotal = s => /^[\d.\s-]+$/.test(s) && (s.match(/\d{2}\.\d{2}/g) || []).length >= 3;
+
+  const rawDays = [];
+  const months = [];
+  let month = null, year = null, cur = null;
+
+  for (const line of lines) {
+    const mh = line.match(/RILEVAZIONE\s+DEL\s+MESE\s+DI\s+([A-Za-zÀ-ÿ]+)\s+(\d{4})/i);
+    if (mh) {
+      month = MONTHS_IT[mh[1].toLowerCase()] || null;
+      year = Number(mh[2]);
+      if (month && !months.some(x => x.y === year && x.m === month)) months.push({ y: year, m: month });
+      cur = null;
+      continue;
+    }
+    if (!month) continue;
+
+    const md = line.match(dayRe);
+    if (md) {
+      cur = { y: year, m: month, d: Number(md[3]), festivo: !!md[2], parts: [md[4]], done: hasNumbers(md[4]) };
+      rawDays.push(cur);
+      continue;
+    }
+    if (/^Ore dovute/i.test(line)) { cur = null; continue; }
+    if (cur && !cur.done) {
+      if (isMonthTotal(line)) { cur = null; continue; }
+      cur.parts.push(line);
+      if (hasNumbers(line)) cur.done = true;
+    }
+  }
+
+  if (!months.length) return { error: "header" };
+
+  const out = [];
+  for (const r of rawDays) {
+    const probe = new Date(r.y, r.m - 1, r.d);
+    if (probe.getMonth() !== r.m - 1) continue;   /* data inesistente */
+    let s = " " + r.parts.join(" ") + " ";
+    const justs = [];
+    const stamps = [];
+
+    s = s.replace(/GG:([A-Z]+)/g, (_, code) => {
+      justs.push({ code, kind: "day", start: null, end: null, minutes: DEFAULT_DUE });
+      return " ";
+    });
+    s = s.replace(/(\d{4})-(\d{4}):([A-Z]+)/g, (_, a, b, code) => {
+      justs.push({ code, kind: "interval", start: hhmmToMin(a), end: hhmmToMin(b), minutes: null });
+      return " ";
+    });
+    s = s.replace(/(\d{4}):([A-Z]+)/g, (_, a, code) => {
+      justs.push({ code, kind: "duration", start: null, end: null, minutes: hhmmToMin(a) });
+      return " ";
+    });
+    s = s.replace(/(^|\s)([EUeu])(\d{4})(?:-(\d+))?(?=\s|$)/g, (_, sp, dir, t, svc) => {
+      stamps.push({ time: hhmmToMin(t), direction: dir.toUpperCase(), service: !!svc });
+      return " ";
+    });
+    const nums = (s.match(numRe) || []).map(dottedToMin);
+    s = s.replace(numRe, " ");
+    const notes = s.replace(/\s+/g, " ").trim();
+
+    let hlav = null, flex = null;
+    if (nums.length >= 2) { hlav = nums[0]; flex = nums[1]; }
+    else if (nums.length === 1) {
+      if (nums[0] < 0) { hlav = 0; flex = nums[0]; } else { hlav = nums[0]; flex = 0; }
+    }
+    const due = nums.length ? hlav - flex : 0;
+
+    /* doppioni (stesso orario e stesso verso): si tiene il primo */
+    const seen = new Set();
+    const uniqueStamps = stamps.filter(st => {
+      const k = st.time + st.direction;
+      return !seen.has(k) && seen.add(k);
+    });
+
+    out.push({
+      key: keyFromYMD(r.y, r.m, r.d),
+      stamps: uniqueStamps, justs, due, hlav, flex,
+      festivo: r.festivo || !nums.length,
+      notes: notes && /[A-Za-z]/.test(notes) ? [notes] : []
+    });
+  }
+
+  return { days: out, months };
+}
+
+/* Testo semplice da HTML (solo se negli appunti non c'è testo). */
+function htmlToText(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  doc.querySelectorAll("script, style, noscript, template").forEach(n => n.remove());
+  const blocks = /^(DIV|P|BR|LI|TR|TABLE|H[1-6]|SECTION|ARTICLE)$/;
+  let out = "";
+  const walk = n => {
+    if (n.nodeType === Node.TEXT_NODE) { out += n.nodeValue; return; }
+    if (n.nodeType !== Node.ELEMENT_NODE) return;
+    if (n.tagName === "TD" || n.tagName === "TH") out += " ";
+    n.childNodes.forEach(walk);
+    if (blocks.test(n.tagName)) out += "\n";
+  };
+  walk(doc.body || doc.documentElement);
+  return out;
+}
+
+/* ================================================================== */
+/*  IMPORTAZIONE NELLE GIORNATE (R15)                                  */
+/* ================================================================== */
+
+function cloneSnapshotStamps(list) {
+  return list.map(s => ({ id: nextId++, time: s.time, direction: s.direction, auto: true,
+    service: !!s.service, iris: null, conflict: null }));
+}
+
+function cloneSnapshotJusts(list) {
+  return list.map(j => ({ id: nextId++, code: j.code, kind: j.kind, start: j.start, end: j.end,
+    minutes: j.minutes, auto: true, iris: null }));
+}
+
+/* Riporta la giornata esattamente ai dati IRIS. */
+function loadSnapshot(day, info) {
+  day.iris = info;
+  day.stamps = cloneSnapshotStamps(info.snapshot.stamps);
+  day.justs = cloneSnapshotJusts(info.snapshot.justs);
+  day.due = info.due;
+  day.dueManual = false;
+  day.sent = {};
+}
+
+/*
+ * Importazione in due tempi (R24, R25):
+ * planImport prepara tutto senza modificare i dati; se ci sono conflitti
+ * si apre la finestra di confronto e commitImport applica le scelte
+ * ("mine" = tieni la mia, "iris" = usa IRIS). "Annulla importazione"
+ * scarta il piano: non cambia nulla, nemmeno i giorni nuovi.
+ */
+function planImport(parsed) {
+  const entries = parsed.days.map(pd => {
+    const info = {
+      snapshot: {
+        stamps: pd.stamps.map(s => ({ time: s.time, direction: s.direction, service: s.service })),
+        justs: pd.justs.map(j => ({ code: j.code, kind: j.kind, start: j.start, end: j.end, minutes: j.minutes }))
+      },
+      due: pd.due, hlav: pd.hlav, flex: pd.flex, festivo: pd.festivo, notes: pd.notes
+    };
+    const existing = days[pd.key];
+    return { key: pd.key, info, plan: existing ? planReconcile(existing, info) : null };
+  });
+  return { entries, conflicts: entries.filter(e => e.plan && e.plan.conflict).map(e => e.key) };
+}
+
+function commitImport(planned, choices = {}) {
+  const accepted = [];
+  const kept = [];
+  for (const e of planned.entries) {
+    let day = days[e.key];
+    if (!day) {
+      day = days[e.key] = newDay(e.key);
+      loadSnapshot(day, e.info);
+    } else if (e.plan.conflict) {
+      if (choices[e.key] === "iris") loadSnapshot(day, e.info);
+      else { keepLocalVersion(day, e.info); kept.push(e.key); }
+    } else {
+      applyReconcile(day, e.info, e.plan);
+      for (const t of e.plan.accepted) accepted.push(formatDateShort(e.key).slice(0, 5) + " " + t);
+    }
+  }
+  return { count: planned.entries.length, keys: planned.entries.map(e => e.key), accepted, kept };
+}
+
+/*
+ * Riquadro "Importa da IRIS" come macchina a stati (R22):
+ * "ready"     -> quattro passaggi, il 4 evidenziato;
+ * "error"     -> passaggio da cui ripartire in rosso con l'indicazione;
+ * "done"      -> tutti i passaggi con la spunta verde, poi "collapsed";
+ * "collapsed" -> una sola riga con l'esito e "Importa di nuovo".
+ */
+let importCollapseTimer = null;
+
+function setImportState(state, opts = {}) {
+  clearTimeout(importCollapseTimer);
+  const expanded = state !== "collapsed";
+  $("importExpanded").hidden = !expanded;
+  $("importCollapsed").hidden = expanded;
+  for (let i = 1; i <= 4; i++) {
+    const st = $("step" + i);
+    st.classList.remove("current", "done", "error");
+    st.querySelector(".step-num").textContent = String(i);
+    $("stepErr" + i).textContent = "";
+    if (state === "ready" && i === 4) st.classList.add("current");
+    if (state === "done") {
+      st.classList.add("done");
+      st.querySelector(".step-num").textContent = "✓";
+    }
+    if (state === "error" && i === opts.step) {
+      st.classList.add("error");
+      $("stepErr" + i).textContent = opts.hint || "";
+    }
+  }
+  if (state === "error") showImportMessage(opts.message || "", "error");
+  else if (state === "done") showImportMessage(opts.summary || "", "ok");
+  else showImportMessage("");
+  if (state === "collapsed") $("importSummary").textContent = "✓ " + (opts.summary || "");
+  if (state === "done") {
+    importCollapseTimer = setTimeout(() => setImportState("collapsed", { summary: opts.summary }), 1500);
+  }
+}
+
+function importError(step, hint, message) {
+  setImportState("error", { step, hint, message });
+}
+
+/* Riepilogo dei dati IRIS presenti (per la riga ridotta all'apertura). */
+function irisDataSummary() {
+  const keys = Object.keys(days).filter(k => days[k].iris).sort();
+  if (!keys.length) return null;
+  return "Dati IRIS: " + keys.length + " giorni, dal " + formatDateShort(keys[0]) +
+    " al " + formatDateShort(keys[keys.length - 1]);
+}
+
+function refreshImportBox() {
+  const summary = irisDataSummary();
+  if (summary) setImportState("collapsed", { summary });
+  else setImportState("ready");
+}
+
+function importFromText(text) {
+  if (!text || !text.trim()) {
+    importError(2, "Ripeti da qui: Ctrl+A nel PDF",
+      "Negli appunti non c'è il cartellino: ripeti i passaggi 2 e 3 nel PDF.");
+    return;
+  }
+  const parsed = parseIrisPdfText(text);
+  if (parsed.error) {
+    if (/\d{2}\/\d{2}\s*\((lu|ma|me|gi|ve|sa|do)\)/i.test(text) || /Cartellino interattivo/i.test(text)) {
+      importError(1, "Serve il PDF di Stampa cartellino",
+        "Hai copiato il cartellino interattivo di IRIS, che non contiene le timbrature: apri il PDF di \"Stampa cartellino\".");
+    } else {
+      importError(2, "Ripeti da qui: Ctrl+A nel PDF",
+        "Negli appunti non c'è il cartellino: ripeti i passaggi 2 e 3 nel PDF di \"Stampa cartellino\".");
+    }
+    return;
+  }
+  if (!parsed.days.length) {
+    importError(2, "Ripeti da qui: Ctrl+A nel PDF",
+      "Nel testo copiato non ci sono giorni riconoscibili: ripeti i passaggi 2 e 3 nel PDF.");
+    return;
+  }
+
+  const planned = planImport(parsed);
+  if (planned.conflicts.length) {
+    openConflictDialog(planned);
+    return;
+  }
+  finishImport(commitImport(planned));
+}
+
+function finishImport({ count, keys, accepted, kept }) {
+  const sorted = [...keys].sort();
+  const today = todayKey();
+  currentKey = keys.includes(today) ? today
+    : (sorted.filter(k => k <= today).pop() || sorted[sorted.length - 1]);
+  const c = parseKey(currentKey);
+  calMonth = { y: c.y, m: c.m };
+
+  changed();
+  let summary = "Importati " + count + " giorni, dal " + formatDateShort(sorted[0]) +
+    " al " + formatDateShort(sorted[sorted.length - 1]);
+  if (accepted.length) {
+    summary += " · " + accepted.length + (accepted.length === 1 ? " correzione accettata" : " correzioni accettate") +
+      " da IRIS (" + accepted.slice(0, 3).join(", ") + (accepted.length > 3 ? "…" : "") + ")";
+  }
+  if (kept && kept.length) {
+    summary += " · " + kept.length + (kept.length === 1 ? " giorno" : " giorni") +
+      " con la tua versione mantenuta (" + kept.slice(0, 3).map(k => formatDateShort(k).slice(0, 5)).join(", ") +
+      (kept.length > 3 ? "…" : "") + ")";
+  }
+  setImportState("done", { summary });
+}
+
+function showImportMessage(text, type = "") {
+  const el = $("importMessage");
+  el.textContent = text;
+  el.className = "message" + (type ? " " + type : "");
+}
+
+/* Pulsante: lettura diretta degli appunti (chiede consenso al browser). */
+async function importReadClipboard() {
+  try {
+    let text = "";
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      text = await navigator.clipboard.readText();
+    }
+    if (!text && navigator.clipboard && navigator.clipboard.read) {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        if (item.types.includes("text/html")) {
+          text = htmlToText(await (await item.getType("text/html")).text());
+          break;
+        }
+      }
+    }
+    importFromText(text);
+  } catch (_) {
+    /* Unico punto in cui si cita Ctrl+V (R22). */
+    importError(4, "Il browser ha bloccato la lettura",
+      "Il browser non ha permesso la lettura degli appunti: clicca in un punto vuoto di questa pagina e premi Ctrl+V.");
+  }
+}
+
+/* Ctrl+V sulla pagina (fuori dai campi e dalla zona strumenti). */
+document.addEventListener("paste", e => {
+  const t = e.target;
+  if (t && t.closest && t.closest("input, textarea, [contenteditable='true'], dialog, #toolsPasteZone")) return;
+  if (!e.clipboardData) return;
+  e.preventDefault();
+  const plain = e.clipboardData.getData("text/plain");
+  importFromText(plain || htmlToText(e.clipboardData.getData("text/html")));
+});
+
+/* ================================================================== */
+/*  FINESTRA DI CONFRONTO PER I CONFLITTI (R25)                        */
+/* ================================================================== */
+
+let pendingImport = null;
+
+function versionItems(stamps, justs) {
+  return [
+    ...[...justs].filter(j => j.kind !== "interval").map(j => ({ k: "J:" + justKey(j), text: j.code + " " + justTimeText(j), sort: -1 })),
+    ...[...stamps].sort(compareStamps).map(s => ({ k: "S:" + stampKey(s),
+      text: s.direction + " " + formatMinutes(s.time) + (s.service ? " (servizio)" : ""), sort: s.time + (s.direction === "E" ? 0.1 : 0) })),
+    ...justs.filter(j => j.kind === "interval").map(j => ({ k: "J:" + justKey(j), text: j.code + " " + justTimeText(j), sort: j.start + 0.5 }))
+  ].sort((a, b) => a.sort - b.sort);
+}
+
+function versionColumn(title, subtitle, items, otherKeys, total) {
+  const col = document.createElement("div");
+  col.className = "cmp-col";
+  const head = document.createElement("div");
+  head.className = "cmp-head";
+  head.innerHTML = "<span></span><span></span>";
+  head.children[0].textContent = title;
+  head.children[1].textContent = subtitle;
+  col.appendChild(head);
+  const pool = [...otherKeys];
+  for (const it of items) {
+    const row = document.createElement("div");
+    row.className = "cmp-row";
+    const i = pool.indexOf(it.k);
+    if (i >= 0) pool.splice(i, 1); else row.classList.add("cmp-only");
+    row.textContent = it.text;
+    col.appendChild(row);
+  }
+  if (!items.length) {
+    const row = document.createElement("div");
+    row.className = "cmp-row cmp-empty";
+    row.textContent = "nessuna voce";
+    col.appendChild(row);
+  }
+  const tot = document.createElement("div");
+  tot.className = "cmp-tot";
+  tot.innerHTML = "<span>Totale</span><span></span>";
+  tot.children[1].textContent = formatMinutes(total);
+  col.appendChild(tot);
+  return col;
+}
+
+function openConflictDialog(planned) {
+  pendingImport = planned;
+  const list = $("conflictList");
+  list.innerHTML = "";
+  $("conflictTitle").textContent = planned.conflicts.length === 1
+    ? "Hai modificato 1 giorno che IRIS ha cambiato in modo diverso"
+    : "Hai modificato " + planned.conflicts.length + " giorni che IRIS ha cambiato in modo diverso";
+
+  for (const key of planned.conflicts) {
+    const entry = planned.entries.find(e => e.key === key);
+    const day = days[key];
+    const irisDay = newDay(key);
+    irisDay.stamps = cloneSnapshotStamps(entry.info.snapshot.stamps);
+    irisDay.justs = cloneSnapshotJusts(entry.info.snapshot.justs);
+    irisDay.due = entry.info.due;
+
+    const mine = versionItems(day.stamps, day.justs);
+    const theirs = versionItems(irisDay.stamps, irisDay.justs);
+
+    const block = document.createElement("div");
+    block.className = "cmp-day";
+    const h = document.createElement("div");
+    h.className = "cmp-day-title";
+    h.textContent = formatDateLong(key);
+    block.appendChild(h);
+
+    const grid = document.createElement("div");
+    grid.className = "cmp-grid";
+    grid.append(
+      versionColumn("La tua versione", "attuale", mine, theirs.map(x => x.k), analyzeDay(day).total),
+      versionColumn("IRIS", "nuova importazione", theirs, mine.map(x => x.k), analyzeDay(irisDay).total));
+    block.appendChild(grid);
+
+    const choice = document.createElement("div");
+    choice.className = "radio-group cmp-choice";
+    for (const [value, label] of [["mine", "Tieni la mia"], ["iris", "Usa IRIS"]]) {
+      const id = "choice_" + key + "_" + value;
+      const lab = document.createElement("label");
+      lab.htmlFor = id;
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = "choice_" + key;
+      input.id = id;
+      input.value = value;
+      input.checked = value === "mine";
+      lab.append(input, " " + label);
+      choice.appendChild(lab);
+    }
+    block.appendChild(choice);
+    list.appendChild(block);
+  }
+  $("conflictDialog").showModal();
+}
+
+function setAllConflictChoices(value) {
+  document.querySelectorAll('#conflictList input[type="radio"][value="' + value + '"]').forEach(i => { i.checked = true; });
+}
+
+function applyConflictChoices() {
+  if (!pendingImport) return;
+  const choices = {};
+  for (const key of pendingImport.conflicts) {
+    choices[key] = document.querySelector('input[name="choice_' + key + '"]:checked')?.value || "mine";
+  }
+  const planned = pendingImport;
+  pendingImport = null;
+  $("conflictDialog").close();
+  finishImport(commitImport(planned, choices));
+}
+
+function cancelConflictImport() {
+  pendingImport = null;
+  if ($("conflictDialog").open) $("conflictDialog").close();
+  setImportState("ready");
+  showImportMessage("Importazione annullata: non è cambiato nulla.", "");
+}
+
+/* ================================================================== */
+/*  QUADRATURA CARTELLINO (R26)                                        */
+/* ================================================================== */
+
+function monthOf(key) {
+  const { y, m } = parseKey(key);
+  return { y, m, prefix: y + "-" + pad2(m) + "-" };
+}
+
+/* Movimenti del mese: operazioni locali (R24) e "ancora scoperti". */
+function quadItems(y, m) {
+  const prefix = y + "-" + pad2(m) + "-";
+  const trasferte = [], giustificativi = [], timbrature = [], scoperti = [];
+  for (const key of Object.keys(days).filter(k => k.startsWith(prefix)).sort()) {
+    const day = days[key];
+    for (const op of localOps(day)) {
+      const row = { key, day, op, sent: (day.sent || {})[op.key] || null };
+      if (op.kind === "S") timbrature.push(row);
+      else if ((op.cur || op.orig).code === "TRASA") trasferte.push(row);
+      else giustificativi.push(row);
+    }
+    if (dayHasContent(day)) {
+      for (const w of dayWarnings(analyzeDay(day))) {
+        if (/Sotto le 06:00|Assenze nella fascia 9-12 non giustificate|per servizio .* non coperta da trasferta/.test(w.text)) {
+          scoperti.push({ key, text: w.text });
+        }
+      }
+    }
+  }
+  return { trasferte, giustificativi, timbrature, scoperti,
+    total: trasferte.length + giustificativi.length + timbrature.length + scoperti.length };
+}
+
+function actionInfo(op) {
+  if (op.type === "add") return { cls: "act-add", text: "da inserire" };
+  if (op.type === "del") return { cls: "act-del", text: "da annullare" };
+  return { cls: "act-mod", text: "da modificare" };
+}
+
+function opMovement(op) {
+  const d = x => describeItem(op.kind, x);
+  if (op.type === "add") return d(op.cur);
+  if (op.type === "del") return d(op.orig);
+  return d(op.orig) + " → " + d(op.cur);
+}
+
+function justForm(j) {
+  return j.kind === "interval" ? formatMinutes(j.start) + "–" + formatMinutes(j.end)
+    : j.kind === "duration" ? "durata " + formatMinutes(j.minutes) : "giornata intera";
+}
+
+function updateQuadButton() {
+  const { y, m } = monthOf(currentKey);
+  const n = quadItems(y, m).total;
+  const btn = $("quadBtn");
+  btn.classList.toggle("ok", n === 0);
+  btn.textContent = n === 0 ? "Cartellino in quadratura ✓" : "Quadratura cartellino (" + n + ")";
+}
+
+function sentCell(row) {
+  const td = document.createElement("td");
+  const label = document.createElement("label");
+  label.className = "quad-sent";
+  const cb = document.createElement("input");
+  cb.type = "checkbox";
+  cb.checked = !!row.sent;
+  cb.addEventListener("change", () => {
+    row.day.sent = row.day.sent || {};
+    if (cb.checked) row.day.sent[row.op.key] = todayKey();
+    else delete row.day.sent[row.op.key];
+    changed();
+    renderQuad();
+  });
+  label.append(cb, row.sent ? " inviata il " + formatDateShort(row.sent) : " inviata");
+  td.appendChild(label);
+  return td;
+}
+
+function quadBlock(title, count, headers, rows, makeCells, extraClass, unit = ["movimento", "movimenti"]) {
+  const block = document.createElement("div");
+  block.className = "quad-block" + (extraClass ? " " + extraClass : "");
+  const h = document.createElement("h3");
+  h.textContent = title;
+  const c = document.createElement("span");
+  c.className = "quad-count";
+  c.textContent = "· " + (count === 0 ? "niente da fare" : count + " " + (count === 1 ? unit[0] : unit[1]));
+  h.appendChild(c);
+  block.appendChild(h);
+  if (!rows.length) return block;
+  const table = document.createElement("table");
+  table.className = "quad-table";
+  const thead = document.createElement("tr");
+  for (const t of headers) {
+    const th = document.createElement("th");
+    th.textContent = t;
+    thead.appendChild(th);
+  }
+  table.appendChild(thead);
+  for (const r of rows) {
+    const tr = document.createElement("tr");
+    if (r.sent) tr.className = "sent";
+    for (const cell of makeCells(r)) tr.appendChild(cell);
+    table.appendChild(tr);
+  }
+  block.appendChild(table);
+  return block;
+}
+
+function td(text, cls) {
+  const el = document.createElement("td");
+  el.textContent = text;
+  if (cls) el.className = cls;
+  return el;
+}
+
+function dayShort(key) {
+  const { d, m } = parseKey(key);
+  return ["do", "lu", "ma", "me", "gi", "ve", "sa"][dateFromKey(key).getDay()] + " " + pad2(d) + "/" + pad2(m);
+}
+
+function renderQuad() {
+  const { y, m } = monthOf(currentKey);
+  const q = quadItems(y, m);
+  $("quadTitle").textContent = "Quadratura cartellino · " + MONTH_NAMES[m - 1] + " " + y;
+  const body = $("quadBody");
+  body.innerHTML = "";
+
+  body.appendChild(quadBlock("Trasferte (TRASA)", q.trasferte.length, ["Giorno", "Dalle – alle", "Azione in IRIS", ""],
+    q.trasferte, r => {
+      const a = actionInfo(r.op);
+      const when = r.op.type === "mod" ? justForm(r.op.orig) + " → " + justForm(r.op.cur) : justForm(r.op.cur || r.op.orig);
+      return [td(dayShort(r.key)), td(when), td(a.text, a.cls), sentCell(r)];
+    }));
+
+  body.appendChild(quadBlock("Giustificativi", q.giustificativi.length, ["Giorno", "Tipo", "Forma", "Azione in IRIS", ""],
+    q.giustificativi, r => {
+      const a = actionInfo(r.op);
+      const j = r.op.cur || r.op.orig;
+      const form = r.op.type === "mod" ? r.op.orig.code + " " + justForm(r.op.orig) + " → " + justForm(r.op.cur) : justForm(j);
+      return [td(dayShort(r.key)), td(j.code), td(form), td(a.text, a.cls), sentCell(r)];
+    }));
+
+  body.appendChild(quadBlock("Timbrature", q.timbrature.length, ["Giorno", "Movimento", "Azione in IRIS", ""],
+    q.timbrature, r => {
+      const a = actionInfo(r.op);
+      return [td(dayShort(r.key)), td(opMovement(r.op)), td(a.text, a.cls), sentCell(r)];
+    }));
+
+  body.appendChild(quadBlock("Ancora scoperti", q.scoperti.length, ["Giorno", "Situazione"],
+    q.scoperti, r => [td(dayShort(r.key)), td(r.text)], "scoperti", ["situazione", "situazioni"]));
+
+  $("quadMessage").textContent = "";
+  $("quadMessage").className = "message";
+}
+
+function quadText() {
+  const { y, m } = monthOf(currentKey);
+  const q = quadItems(y, m);
+  const lines = ["Quadratura cartellino · " + MONTH_NAMES[m - 1] + " " + y, ""];
+  const sentTxt = r => (r.sent ? " [inviata il " + formatDateShort(r.sent) + "]" : "");
+  const section = (title, rows, fmt) => {
+    lines.push(title.toUpperCase());
+    if (!rows.length) lines.push("- niente da fare");
+    for (const r of rows) lines.push("- " + fmt(r));
+    lines.push("");
+  };
+  section("Trasferte", q.trasferte, r => dayShort(r.key) + " TRASA " +
+    (r.op.type === "mod" ? justForm(r.op.orig) + " → " + justForm(r.op.cur) : justForm(r.op.cur || r.op.orig)) +
+    " · " + actionInfo(r.op).text + sentTxt(r));
+  section("Giustificativi", q.giustificativi, r => dayShort(r.key) + " " + opMovement(r.op) + " · " + actionInfo(r.op).text + sentTxt(r));
+  section("Timbrature", q.timbrature, r => dayShort(r.key) + " " + opMovement(r.op) + " · " + actionInfo(r.op).text + sentTxt(r));
+  section("Ancora scoperti", q.scoperti, r => dayShort(r.key) + " " + r.text);
+  return lines.join("\n").trim() + "\n";
+}
+
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (_) { /* riserva sotto */ }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.left = "-9999px";
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
+  ta.remove();
+  return ok;
+}
+
+async function quadCopy() {
+  const ok = await copyText(quadText());
+  $("quadMessage").textContent = ok ? "Elenchi copiati negli appunti." : "Copia non riuscita.";
+  $("quadMessage").className = "message " + (ok ? "ok" : "error");
+}
+
+function openQuad() {
+  renderQuad();
+  $("quadDialog").showModal();
+}
+
+/* Ripristina importazione: solo il giorno visualizzato (R15). */
+function restoreImport() {
+  const day = getDay();
+  if (!day.iris) return;
+  if (!confirm("Riportare " + formatDateLong(day.key) + " ai dati importati da IRIS?\n" +
+    "Le correzioni e le voci manuali di questo giorno andranno perse.")) return;
+  loadSnapshot(day, day.iris);
+  showMessage("Giornata ripristinata ai dati IRIS.", "ok");
+  changed();
+}
+
+/* ================================================================== */
+/*  SALVATAGGIO LOCALE FACOLTATIVO (R19)                               */
+/* ================================================================== */
+
+function serializeState() {
+  return JSON.stringify({ app: "Orario chiaro", version: 1, savedAt: new Date().toISOString(),
+    currentKey, nextId, days });
+}
+
+function loadState(obj) {
+  if (!obj || obj.version !== 1 || typeof obj.days !== "object") throw new Error("formato");
+  days = obj.days;
+  nextId = Math.max(Number(obj.nextId) || 1,
+    ...Object.values(days).flatMap(d => [...d.stamps, ...d.justs].map(x => x.id + 1)), 1);
+  currentKey = obj.currentKey || todayKey();
+  for (const d of Object.values(days)) if (!d.sent) d.sent = {};
+}
+
+function autosaveEnabled() {
+  try { return localStorage.getItem(STORAGE_FLAG) === "1"; } catch (_) { return false; }
+}
+
+function saveIfEnabled() {
+  if (!autosaveEnabled()) return;
+  try { localStorage.setItem(STORAGE_KEY, serializeState()); }
+  catch (_) { showStorageMessage("Salvataggio nel browser non riuscito.", "error"); }
+}
+
+function showStorageMessage(text, type = "") {
+  const el = $("storageMessage");
+  el.textContent = text;
+  el.className = "message" + (type ? " " + type : "");
+}
+
+function toggleAutosave() {
+  const on = $("autosave").checked;
+  try {
+    if (on) {
+      localStorage.setItem(STORAGE_FLAG, "1");
+      localStorage.setItem(STORAGE_KEY, serializeState());
+      showStorageMessage("Salvataggio automatico attivo in questo browser.", "ok");
+    } else {
+      localStorage.removeItem(STORAGE_FLAG);
+      localStorage.removeItem(STORAGE_KEY);
+      showStorageMessage("Salvataggio automatico disattivato e dati salvati nel browser cancellati.", "ok");
+    }
+  } catch (_) {
+    $("autosave").checked = false;
+    showStorageMessage("Questo browser non consente il salvataggio locale.", "error");
+  }
+}
+
+function exportFile() {
+  const blob = new Blob([serializeState()], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "orario-chiaro-" + todayKey() + ".json";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  showStorageMessage("File di salvataggio creato.", "ok");
+}
+
+function importFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const obj = JSON.parse(reader.result);
+      if (Object.values(days).some(dayHasContent) &&
+          !confirm("Caricare il file? I dati attualmente nella pagina verranno sostituiti.")) return;
+      loadState(obj);
+      const c = parseKey(currentKey);
+      calMonth = { y: c.y, m: c.m };
+      showStorageMessage("Dati caricati dal file.", "ok");
+      changed();
+      refreshImportBox();
+    } catch (_) {
+      showStorageMessage("Il file non è un salvataggio valido di questa pagina.", "error");
+    }
+  };
+  reader.readAsText(file);
+  $("loadFile").value = "";
+}
+
+function clearSaved() {
+  if (!confirm("Cancellare i dati salvati in questo browser?")) return;
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(STORAGE_FLAG);
+  } catch (_) {}
+  $("autosave").checked = false;
+  showStorageMessage("Dati salvati nel browser cancellati. La pagina aperta non cambia.", "ok");
+}
+
+/*
+ * Normalizza i campi HH:MM:
+ * - accetta cifre e ":" come input;
+ * - inserisce automaticamente ":";
+ * - limita ore/minuti ai valori validi.
+ */
+function normalizeTimeInput(input) {
+  const oldValue = input.value;
+  const oldPos = input.selectionStart ?? oldValue.length;
+
+  let digits = oldValue.replace(/\D/g, "").slice(0, 4);
+  let formatted = "";
+
+  if (digits.length <= 2) {
+    formatted = digits;
+  } else {
+    formatted = digits.slice(0, 2) + ":" + digits.slice(2);
+  }
+
+  if (formatted.length >= 2) {
+    let h = Number(formatted.slice(0, 2));
+    if (h > 23) {
+      digits = "23" + digits.slice(2);
+      formatted = digits.length > 2 ? digits.slice(0, 2) + ":" + digits.slice(2) : digits;
+    }
+  }
+
+  if (formatted.length === 5) {
+    let m = Number(formatted.slice(3, 5));
+    if (m > 59) {
+      digits = digits.slice(0, 2) + "59";
+      formatted = digits.slice(0, 2) + ":" + digits.slice(2);
+    }
+  }
+
+  input.value = formatted;
+
+  const digitCountBefore = oldValue.slice(0, oldPos).replace(/\D/g, "").length;
+  let newPos = digitCountBefore;
+  if (newPos > 2) newPos++;
+  newPos = Math.min(newPos, input.value.length);
+  try { input.setSelectionRange(newPos, newPos); } catch (_) {}
+}
+
+
+/* ================================================================== */
+/*  CAMPI ORARIO (maschera HH:MM)                                      */
+/* ================================================================== */
+
+function setupTimeInput(input) {
+  input.addEventListener("input", () => {
+    normalizeTimeInput(input);
+    if (input === $("stampTime")) updateAddButton();
+    if (input === $("dailyDue")) onDueInput();
+  });
+
+  input.addEventListener("keydown", e => {
+    if (e.key === ":") e.preventDefault();
+
+    if (e.key === "Backspace") {
+      const pos = input.selectionStart ?? 0;
+      const end = input.selectionEnd ?? pos;
+      if (pos === end && pos === 3) {
+        e.preventDefault();
+        input.setSelectionRange(2, 2);
+      }
+    }
+  });
+
+  input.addEventListener("blur", () => {
+    if (input === $("stampTime")) updateAddButton();
+    if (input === $("dailyDue")) onDueBlur();
+  });
+
+  input.addEventListener("keydown", e => {
+    if (e.key === "Enter") {
+      if (input === $("stampTime")) {
+        e.preventDefault();
+        if (!$("addStamp").disabled) addStamp();
+      } else if (input === $("dailyDue")) {
+        e.preventDefault();
+        input.blur();
+      }
+      /* Nelle finestre di modifica l'Invio è gestito a livello di finestra. */
+    }
+  });
+}
+
+/* ================================================================== */
+/*  ORARIO DOVUTO DEL GIORNO (R2)                                      */
+/* ================================================================== */
+
+function referenceDue(day) {
+  return day.iris ? day.iris.due : DEFAULT_DUE;
+}
+
+function onDueInput() {
+  const raw = $("dailyDue").value;
+  const day = getDay();
+  let value = null;
+  if (raw === "") value = 0;
+  else value = parseTime(raw);
+  if (value === null) return;      /* digitazione incompleta: si attende */
+  day.due = value;
+  day.dueManual = value !== referenceDue(day);
+  changed();
+}
+
+function onDueBlur() {
+  const day = getDay();
+  if (parseTime($("dailyDue").value) === null && $("dailyDue").value !== "") {
+    $("dailyDue").value = formatMinutes(day.due);
+  }
+}
+
+function resetDue() {
+  const day = getDay();
+  day.due = referenceDue(day);
+  day.dueManual = false;
+  changed();
+}
+
+/* ================================================================== */
+/*  TIMBRATURE                                                         */
+/* ================================================================== */
+
+/*
+ * Doppione (R1): stesso orario E stesso verso. Uscita ed entrata nello
+ * stesso minuto sono ammesse.
+ */
+function hasDuplicateStamp(time, direction, exceptId = null) {
+  return getDay().stamps.some(s => s.time === time && s.direction === direction && s.id !== exceptId);
+}
+
+function selectedStampDirection() {
+  return document.querySelector('input[name="stampDirection"]:checked').value;
+}
+
+function showMessage(text, type = "") {
+  const el = $("message");
+  el.textContent = text;
+  el.className = "message" + (type ? " " + type : "");
+}
+
+function updateAddButton() {
+  const t = parseTime($("stampTime").value);
+  $("addStamp").disabled = t === null || hasDuplicateStamp(t, selectedStampDirection());
+}
+
+function addStamp() {
+  const time = parseTime($("stampTime").value);
+  if (time === null) return;
+  if (hasDuplicateStamp(time, selectedStampDirection())) {
+    showMessage("Esiste già una timbratura con questo orario e questo verso.", "error");
+    updateAddButton();
+    return;
+  }
+
+  const direction = document.querySelector('input[name="stampDirection"]:checked').value;
+  getDay().stamps.push({ id: nextId++, time, direction, auto: false, service: false, iris: null, conflict: null });
+
+  lastInsertedDirection = direction;
+  document.querySelector(
+    `input[name="stampDirection"][value="${lastInsertedDirection === "E" ? "U" : "E"}"]`
+  ).checked = true;
+
+  $("stampTime").value = "";
+  updateAddButton();
+  showMessage("Timbratura inserita.", "ok");
+  changed();
+  $("addStamp").focus();
+}
+
+function removeStamp(id) {
+  const day = getDay();
+  day.stamps = day.stamps.filter(s => s.id !== id);
+  updateAddButton();
+  changed();
+}
+
+function openEdit(id) {
+  const stamp = getDay().stamps.find(s => s.id === id);
+  if (!stamp) return;
+
+  editingId = id;
+  $("editTime").value = formatMinutes(stamp.time);
+  document.querySelector(`input[name="editDirection"][value="${stamp.direction}"]`).checked = true;
+  $("editError").textContent = "";
+  $("editDialog").showModal();
+  $("editTime").focus();
+  $("editTime").select();
+}
+
+function closeEdit() {
+  editingId = null;
+  $("editError").textContent = "";
+  if ($("editDialog").open) $("editDialog").close();
+}
+
+/*
+ * Conferma modifica (R11, R14): una timbratura IRIS modificata diventa
+ * manuale e conserva il valore originale per il tooltip; se si torna
+ * esattamente al valore IRIS ridiventa automatica.
+ */
+function confirmEdit() {
+  const stamp = getDay().stamps.find(s => s.id === editingId);
+  if (!stamp) return;
+
+  const time = parseTime($("editTime").value);
+  const direction = document.querySelector('input[name="editDirection"]:checked')?.value;
+
+  if (time === null) {
+    $("editError").textContent = "Inserire un orario valido nel formato HH:MM.";
+    return;
+  }
+  if (!direction) {
+    $("editError").textContent = "Selezionare il verso.";
+    return;
+  }
+  if (hasDuplicateStamp(time, direction, editingId)) {
+    $("editError").textContent = "Esiste già una timbratura con questo orario e questo verso.";
+    return;
+  }
+
+  const changedValues = time !== stamp.time || direction !== stamp.direction;
+  if (changedValues) {
+    if (stamp.auto) {
+      stamp.iris = { time: stamp.time, direction: stamp.direction };
+      stamp.auto = false;
+    }
+    stamp.time = time;
+    stamp.direction = direction;
+    stamp.conflict = null;
+    if (stamp.iris && stamp.iris.time === time && stamp.iris.direction === direction) {
+      stamp.auto = true;
+      stamp.iris = null;
+    }
+  }
+
+  closeEdit();
+  updateAddButton();
+  changed();
+}
+
+function clearAll() {
+  if (!confirm("Eliminare timbrature, giustificativi e dati importati di TUTTI i giorni?")) return;
+  days = {};
+  nextId = 1;
+  currentKey = todayKey();
+  lastInsertedDirection = "E";
+  $("stampTime").value = "";
+  document.querySelector('input[name="stampDirection"][value="E"]').checked = true;
+  closeEdit();
+  closeJust();
+  showMessage("");
+  setImportState("ready");
+  calMonth = null;
+  updateAddButton();
+  changed();
+}
+
+/* ================================================================== */
+/*  GIUSTIFICATIVI (R16)                                               */
+/* ================================================================== */
+
+function selectedJustKind() {
+  return document.querySelector('input[name="justKind"]:checked')?.value || null;
+}
+
+function refreshJustKinds() {
+  const t = justType($("justCode").value);
+  let current = selectedJustKind();
+  for (const k of ["interval", "duration", "day"]) {
+    const input = $("justKind_" + k);
+    const allowed = t.kinds.includes(k);
+    input.disabled = !allowed;
+    input.closest("label").classList.toggle("disabled", !allowed);
+    if (!allowed && current === k) { input.checked = false; current = null; }
+  }
+  if (!current) {
+    $("justKind_" + t.kinds[0]).checked = true;
+    current = t.kinds[0];
+  }
+  $("justIntervalFields").hidden = current !== "interval";
+  $("justDurationFields").hidden = current !== "duration";
+  $("justHint").textContent = t.label + (t.min ? " · minimo " + formatMinutes(t.min) : "") +
+    (t.effect === "subtract" ? " · toglie tempo dal totale" : t.effect === "work" ? " · conta come lavoro" : "");
+}
+
+function openJust(id = null) {
+  const just = id !== null ? getDay().justs.find(j => j.id === id) : null;
+  editingJustId = just ? just.id : null;
+
+  const select = $("justCode");
+  [...select.querySelectorAll("option[data-extra]")].forEach(o => o.remove());
+  if (just && !JUST_TYPES[just.code]) {
+    const o = document.createElement("option");
+    o.value = just.code;
+    o.textContent = just.code + " — codice non gestito";
+    o.dataset.extra = "1";
+    select.appendChild(o);
+  }
+
+  select.value = just ? just.code : "PB";
+  document.querySelectorAll('input[name="justKind"]').forEach(i => { i.checked = false; });
+  if (just) $("justKind_" + just.kind).checked = true;
+  refreshJustKinds();
+
+  $("justStart").value = just && just.kind === "interval" ? formatMinutes(just.start) : "";
+  $("justEnd").value = just && just.kind === "interval" ? formatMinutes(just.end) : "";
+  $("justDuration").value = just && just.kind === "duration" ? formatMinutes(just.minutes) : "";
+  $("justTitle").textContent = just ? "Modifica giustificativo" : "Aggiungi giustificativo";
+  $("justError").textContent = "";
+  $("justDialog").showModal();
+  select.focus();
+}
+
+function closeJust() {
+  editingJustId = null;
+  $("justError").textContent = "";
+  if ($("justDialog").open) $("justDialog").close();
+}
+
+function confirmJust() {
+  const code = $("justCode").value;
+  const kind = selectedJustKind();
+  const t = justType(code);
+  if (!kind || !t.kinds.includes(kind)) {
+    $("justError").textContent = "Scegliere una forma ammessa per " + code + ".";
+    return;
+  }
+
+  const data = { code, kind, start: null, end: null, minutes: null };
+  if (kind === "interval") {
+    const s = parseTime($("justStart").value);
+    const e = parseTime($("justEnd").value);
+    if (s === null || e === null) { $("justError").textContent = "Inserire dalle/alle nel formato HH:MM."; return; }
+    if (e <= s) { $("justError").textContent = "L'orario di fine deve seguire quello di inizio."; return; }
+    data.start = s; data.end = e;
+  } else if (kind === "duration") {
+    const d = parseTime($("justDuration").value);
+    if (d === null || d === 0) { $("justError").textContent = "Inserire una durata valida (HH:MM)."; return; }
+    data.minutes = d;
+  } else {
+    data.minutes = DEFAULT_DUE;
+  }
+
+  const day = getDay();
+  if (editingJustId !== null) {
+    const j = day.justs.find(x => x.id === editingJustId);
+    if (j) {
+      const same = j.code === data.code && j.kind === data.kind && j.start === data.start &&
+        j.end === data.end && j.minutes === data.minutes;
+      if (!same) {
+        if (j.auto) {
+          j.iris = { code: j.code, kind: j.kind, start: j.start, end: j.end, minutes: j.minutes };
+          j.auto = false;
+        }
+        Object.assign(j, data);
+        if (j.iris && j.iris.code === j.code && j.iris.kind === j.kind && j.iris.start === j.start &&
+            j.iris.end === j.end && j.iris.minutes === j.minutes) {
+          j.auto = true;
+          j.iris = null;
+        }
+      }
+    }
+  } else {
+    day.justs.push({ id: nextId++, ...data, auto: false, iris: null });
+  }
+
+  closeJust();
+  changed();
+}
+
+function removeJust(id) {
+  const day = getDay();
+  day.justs = day.justs.filter(j => j.id !== id);
+  changed();
+}
+
+function justTimeText(j) {
+  if (j.kind === "interval") return formatMinutes(j.start) + "–" + formatMinutes(j.end);
+  if (j.kind === "duration") return "durata " + formatMinutes(j.minutes);
+  return "giornata intera";
+}
+
+function signedText(m) {
+  return (m < 0 ? "−" : "+") + formatMinutes(Math.abs(m));
+}
+
+/* ================================================================== */
+/*  TABELLA DEL GIORNO                                                 */
+/* ================================================================== */
+
+function originCell(item, isStamp) {
+  const td = document.createElement("td");
+  td.className = "origin";
+  const day = getDay();
+  const kind = isStamp ? "S" : "J";
+  const state = itemState(day, kind, item);
+  const irisText = item.iris
+    ? " · IRIS: " + (isStamp ? formatMinutes(item.iris.time) + " " + item.iris.direction
+                             : item.iris.code + " " + justTimeText(item.iris))
+    : "";
+  if (state === "iris") {
+    td.classList.add("origin-iris");
+    td.textContent = "IRIS";
+    td.title = "Importata da IRIS";
+  } else if (state === "manual") {
+    td.textContent = "manuale";
+    td.title = "Inserita a mano";
+  } else if (state === "todo") {
+    td.classList.add("origin-todo");
+    td.textContent = item.iris ? "da inserire ✎" : "da inserire";
+    td.title = (item.iris ? "Correzione" : "Aggiunta") + " da richiedere in IRIS" + irisText;
+  } else {
+    const date = day.sent[itemOpKey(kind, item)];
+    td.classList.add("origin-sent");
+    td.textContent = item.iris ? "in attesa ✎" : "in attesa";
+    td.title = "Richiesta inviata il " + formatDateShort(date) + ", in attesa di autorizzazione" + irisText;
+  }
+  return td;
+}
+
+function actionsCell(onEdit, onRemove) {
+  const actions = document.createElement("td");
+  actions.className = "actions";
+  const edit = document.createElement("button");
+  edit.type = "button";
+  edit.textContent = "edit";
+  edit.addEventListener("click", onEdit);
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.textContent = "rimuovi";
+  remove.addEventListener("click", onRemove);
+  actions.append(edit, remove);
+  return actions;
+}
+
+function render(a) {
+  const body = $("stampBody");
+  body.innerHTML = "";
+
+  const { ordered, intervals, unmatchedExits, unmatchedEntries, openEntry, openDeduction, justs, effects } = a;
+
+  if (!ordered.length && !justs.length) {
+    body.innerHTML = '<tr><td colspan="5" class="empty">Nessuna timbratura né giustificativo per questo giorno.</td></tr>';
+    return;
+  }
+
+  const intervalByEntry = new Map();
+  const intervalByExit = new Map();
+  for (const i of intervals) {
+    intervalByEntry.set(i.entry.id, i);
+    intervalByExit.set(i.exit.id, i);
+  }
+
+  /* Righe: giustificativi senza orario in cima, poi tutto per orario. */
+  const rows = [
+    ...justs.filter(j => j.kind !== "interval").map(j => ({ type: "just", item: j, sort: -1 })),
+    ...ordered.map(s => ({ type: "stamp", item: s, sort: s.time + (s.direction === "E" ? 0.1 : 0) })),
+    ...justs.filter(j => j.kind === "interval").map(j => ({ type: "just", item: j, sort: j.start + 0.5 }))
+  ].sort((x, y) => x.sort - y.sort);
+
+  for (const row of rows) {
+    const tr = document.createElement("tr");
+
+    if (row.type === "stamp") {
+      const stamp = row.item;
+      const dirCell = document.createElement("td");
+      dirCell.textContent = stamp.direction === "E" ? "ENTRATA" : "USCITA";
+      if (stamp.service) {
+        const tag = document.createElement("span");
+        tag.className = "tag";
+        tag.textContent = "servizio";
+        tag.title = "Timbratura per servizio (-3 in IRIS)";
+        dirCell.appendChild(tag);
+      }
+
+      const timeCell = document.createElement("td");
+      timeCell.textContent = formatMinutes(stamp.time);
+
+      const workCell = document.createElement("td");
+      const ownInterval = intervalByExit.get(stamp.id) || intervalByEntry.get(stamp.id);
+      const closing = intervalByExit.get(stamp.id);
+      if (closing) {
+        workCell.textContent = formatMinutes(closing.net);
+        if (closing.deduction > 0) {
+          const note = document.createElement("span");
+          note.className = "deduction-note";
+          note.textContent = "(−" + formatMinutes(closing.deduction) + " pausa)";
+          workCell.appendChild(note);
+        }
+      }
+      const isOpenWithDeduction = openEntry && stamp.id === openEntry.id && openDeduction > 0;
+      if (isOpenWithDeduction) {
+        const note = document.createElement("span");
+        note.className = "deduction-note";
+        note.style.marginLeft = "0";
+        note.textContent = "(−" + formatMinutes(openDeduction) + " pausa)";
+        workCell.appendChild(note);
+      }
+
+      if (unmatchedExits.has(stamp.id)) {
+        tr.className = "row-error";
+        tr.title = "Uscita senza entrata corrispondente";
+      } else if (unmatchedEntries.has(stamp.id)) {
+        tr.className = "row-error";
+        tr.title = "Entrata senza uscita corrispondente";
+      } else if (ownInterval && ownInterval.deduction > 0) {
+        tr.className = "row-lunch";
+        tr.title = "Intervallo decurtato di " + formatMinutes(ownInterval.deduction) + " per pausa pranzo";
+      } else if (isOpenWithDeduction) {
+        tr.className = "row-lunch";
+        tr.title = "Decurtazione prevista di " + formatMinutes(openDeduction) + " per pausa pranzo";
+      }
+
+      tr.append(originCell(stamp, true), dirCell, timeCell, workCell,
+        actionsCell(() => openEdit(stamp.id), () => removeStamp(stamp.id)));
+    } else {
+      const j = row.item;
+      const t = justType(j.code);
+      tr.className = "row-just";
+
+      const codeCell = document.createElement("td");
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.style.background = t.color;
+      badge.textContent = j.code;
+      badge.title = t.label;
+      codeCell.appendChild(badge);
+
+      const timeCell = document.createElement("td");
+      timeCell.textContent = justTimeText(j);
+
+      const effCell = document.createElement("td");
+      const eff = effects.get(j.id) || { minutes: 0, excess: 0 };
+      effCell.textContent = signedText(eff.minutes);
+      effCell.className = "effect";
+      if (eff.excess > 0) {
+        const note = document.createElement("span");
+        note.className = "excess-note";
+        note.textContent = "(eccedente " + formatMinutes(eff.excess) + ")";
+        effCell.appendChild(note);
+      }
+
+      tr.append(originCell(j, false), codeCell, timeCell, effCell,
+        actionsCell(() => openJust(j.id), () => removeJust(j.id)));
+    }
+
+    body.appendChild(tr);
+  }
+}
+
+/* ================================================================== */
+/*  CALENDARIO (R13)                                                   */
+/* ================================================================== */
+
+function renderCalendar() {
+  const keys = availableKeys();
+  const keySet = new Set(keys);
+  if (!calMonth) {
+    const c = parseKey(currentKey);
+    calMonth = { y: c.y, m: c.m };
+  }
+
+  const first = parseKey(keys[0]);
+  const last = parseKey(keys[keys.length - 1]);
+  const ym = (y, m) => y * 12 + m;
+  const cur = ym(calMonth.y, calMonth.m);
+  $("calPrevMonth").disabled = cur <= ym(first.y, first.m);
+  $("calNextMonth").disabled = cur >= ym(last.y, last.m);
+  $("calMonthLabel").textContent = MONTH_NAMES[calMonth.m - 1] + " " + calMonth.y;
+
+  const grid = $("calGrid");
+  grid.innerHTML = "";
+  for (const w of ["lu", "ma", "me", "gi", "ve", "sa", "do"]) {
+    const h = document.createElement("div");
+    h.className = "cal-head";
+    h.textContent = w;
+    grid.appendChild(h);
+  }
+
+  const firstDay = new Date(calMonth.y, calMonth.m - 1, 1);
+  const offset = (firstDay.getDay() + 6) % 7;
+  for (let i = 0; i < offset; i++) grid.appendChild(document.createElement("div"));
+
+  const daysInMonth = new Date(calMonth.y, calMonth.m, 0).getDate();
+  const today = todayKey();
+  for (let d = 1; d <= daysInMonth; d++) {
+    const key = keyFromYMD(calMonth.y, calMonth.m, d);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "cal-day";
+    btn.textContent = d;
+    const day = days[key];
+    const available = keySet.has(key);
+    btn.disabled = !available;
+    if (key === currentKey) btn.classList.add("selected");
+    if (key === today) btn.classList.add("today");
+    if ((day && day.iris && day.iris.festivo) || (!day?.iris && isWeekend(key))) btn.classList.add("festivo");
+
+    if (available && day) {
+      const status = dayStatus(key);
+      if (status) {
+        const dot = document.createElement("span");
+        dot.className = "dot dot-" + status;
+        btn.appendChild(dot);
+      }
+      const gg = day.justs.find(j => j.kind === "day");
+      if (gg) {
+        const lab = document.createElement("span");
+        lab.className = "cal-code";
+        lab.textContent = gg.code;
+        btn.appendChild(lab);
+      }
+      const a = analyzeDay(day);
+      btn.title = formatDateLong(key) + " · totale " + formatMinutes(a.total) +
+        (day.iris && day.iris.hlav !== null ? " · IRIS " + formatMinutes(day.iris.hlav) : "");
+    } else {
+      btn.title = available ? formatDateLong(key) : "Giorno non disponibile";
+    }
+    btn.addEventListener("click", () => selectDay(key));
+    grid.appendChild(btn);
+  }
+}
+
+function moveCalendar(delta) {
+  let m = calMonth.m + delta, y = calMonth.y;
+  if (m < 1) { m = 12; y--; }
+  if (m > 12) { m = 1; y++; }
+  calMonth = { y, m };
+  renderCalendar();
+}
+
+function selectDay(key) {
+  if (key === currentKey) return;
+  closeEdit();
+  closeJust();
+  currentKey = key;
+  const c = parseKey(key);
+  calMonth = { y: c.y, m: c.m };
+  $("stampTime").value = "";
+  showMessage("");
+  updateAddButton();
+  changed();
+}
+
+function stepDay(delta) {
+  const keys = availableKeys();
+  const idx = keys.indexOf(currentKey);
+  const next = keys[idx + delta];
+  if (next) selectDay(next);
+}
+
+/* ================================================================== */
+/*  RICALCOLO GENERALE                                                 */
+/* ================================================================== */
+
+function setExitBox(id, result, reachedText) {
+  const el = $(id);
+  el.classList.remove("na", "reached");
+  if (result.state === "time") {
+    el.textContent = formatMinutes(result.value);
+  } else if (result.state === "reached") {
+    el.textContent = reachedText;
+    el.classList.add("reached");
+  } else {
+    el.textContent = "–";
+    el.classList.add("na");
+  }
+}
+
+function recalculate() {
+  const day = getDay();
+  const a = analyzeDay(day);
+
+  /* Intestazione del giorno */
+  $("dayTitle").textContent = formatDateLong(day.key);
+  $("tableDayLabel").textContent = formatDateLong(day.key);
+  const badges = [];
+  if (day.iris) badges.push(isDayModified(day) ? ["mod", "IRIS · modificato"] : ["iris", "Importato da IRIS"]);
+  else if (dayHasContent(day)) badges.push(["man", "Inserimento manuale"]);
+  if ((day.iris && day.iris.festivo) || (!day.iris && isWeekend(day.key))) badges.push(["fest", "Festivo / non lavorativo"]);
+  if (day.key === todayKey()) badges.push(["today", "Oggi"]);
+  $("dayBadges").innerHTML = "";
+  for (const [cls, text] of badges) {
+    const s = document.createElement("span");
+    s.className = "day-badge day-badge-" + cls;
+    s.textContent = text;
+    $("dayBadges").appendChild(s);
+  }
+  $("restoreImport").disabled = !(day.iris && isDayModified(day));
+  $("restoreImport").hidden = !day.iris;
+
+  const keys = availableKeys();
+  const idx = keys.indexOf(currentKey);
+  $("prevDay").disabled = idx <= 0;
+  $("nextDay").disabled = idx < 0 || idx >= keys.length - 1;
+
+  /* Orario dovuto del giorno */
+  if (document.activeElement !== $("dailyDue")) $("dailyDue").value = formatMinutes(day.due);
+  $("dueHint").textContent = day.dueManual
+    ? "Modificato per questo giorno (" + (day.iris ? "IRIS" : "default") + ": " + formatMinutes(referenceDue(day)) + ")"
+    : (day.iris ? "Da IRIS" : "Default 07:12");
+  $("resetDue").hidden = !day.dueManual;
+
+  $("recoverDebt").checked = !!day.recover;
+
+  render(a);
+
+  /* Riepilogo */
+  const missing = missingMinutes(a);
+  $("totalWork").textContent = formatMinutes(a.total);
+  $("debtWindow").textContent = formatMinutes(a.windowAbs);
+  $("debt").textContent = formatMinutes(missing);
+  $("overtime").textContent = formatMinutes(overtimeMinutes(a));
+  setExitBox("predictedExit", computeExit(a, day.due, day.recover), "dovuto raggiunto");
+  /*
+   * Uscita minima (R10): il minimo di 06:00 si conta sul totale reale
+   * (lavoro + giustificativi presenti), senza considerare coperte le
+   * assenze 9-12: si chiama sempre come se "Recupera" fosse spuntato.
+   */
+  setExitBox("predictedMinExit", computeExit(a, MIN_DAY, true), "06:00 raggiunte");
+
+  /* Confronto con IRIS (cartina di tornasole, R12) */
+  const cmp = $("irisCompare");
+  cmp.className = "summary-sub";
+  cmp.textContent = "";
+  if (day.iris && day.iris.hlav !== null) {
+    const notCounted = day.iris.notes.some(n => /SEQUENZA/i.test(n));
+    if (notCounted) {
+      cmp.textContent = "IRIS: non conteggiato";
+      cmp.classList.add("cmp-info");
+    } else if (day.iris.hlav === a.total) {
+      cmp.textContent = "IRIS: " + formatMinutes(day.iris.hlav) + " ✓";
+      cmp.classList.add("cmp-ok");
+    } else {
+      cmp.textContent = "IRIS: " + formatMinutes(day.iris.hlav) + " ≠" + (isDayModified(day) ? " (giorno modificato)" : "");
+      cmp.classList.add("cmp-diff");
+    }
+  }
+
+  /* Avvisi */
+  const ul = $("dayWarnings");
+  ul.innerHTML = "";
+  for (const w of dayWarnings(a)) {
+    const li = document.createElement("li");
+    li.className = "w-" + w.level;
+    li.textContent = w.text;
+    ul.appendChild(li);
+  }
+  ul.hidden = !ul.children.length;
+
+  renderCalendar();
+  updateQuadButton();
+}
+
+/* Ogni modifica passa da qui: ricalcolo + eventuale salvataggio. */
+function changed() {
+  recalculate();
+  saveIfEnabled();
+}
+
+/* ================================================================== */
+/*  EVENTI E AVVIO                                                     */
+/* ================================================================== */
+
+$("addStamp").addEventListener("click", addStamp);
+document.querySelectorAll('input[name="stampDirection"]').forEach(i => i.addEventListener("change", updateAddButton));
+$("clearAll").addEventListener("click", clearAll);
+$("recoverDebt").addEventListener("change", () => {
+  getDay().recover = $("recoverDebt").checked;
+  changed();
+});
+$("resetDue").addEventListener("click", resetDue);
+$("restoreImport").addEventListener("click", restoreImport);
+$("prevDay").addEventListener("click", () => stepDay(-1));
+$("nextDay").addEventListener("click", () => stepDay(1));
+$("todayBtn").addEventListener("click", () => selectDay(todayKey()));
+$("calPrevMonth").addEventListener("click", () => moveCalendar(-1));
+$("calNextMonth").addEventListener("click", () => moveCalendar(1));
+
+$("confirmEdit").addEventListener("click", confirmEdit);
+$("cancelEdit").addEventListener("click", closeEdit);
+$("editForm").addEventListener("keydown", e => {
+  if (e.key !== "Enter") return;
+  e.preventDefault();
+  if (e.target === $("cancelEdit")) closeEdit(); else confirmEdit();
+});
+$("editDialog").addEventListener("cancel", e => { e.preventDefault(); closeEdit(); });
+
+$("addJust").addEventListener("click", () => openJust());
+$("justCode").addEventListener("change", refreshJustKinds);
+document.querySelectorAll('input[name="justKind"]').forEach(i => i.addEventListener("change", refreshJustKinds));
+$("confirmJust").addEventListener("click", confirmJust);
+$("cancelJust").addEventListener("click", closeJust);
+$("justForm").addEventListener("keydown", e => {
+  if (e.key !== "Enter") return;
+  e.preventDefault();
+  if (e.target === $("cancelJust")) closeJust(); else confirmJust();
+});
+$("justDialog").addEventListener("cancel", e => { e.preventDefault(); closeJust(); });
+
+$("importRead").addEventListener("click", importReadClipboard);
+$("quadBtn").addEventListener("click", openQuad);
+$("quadCopy").addEventListener("click", quadCopy);
+$("quadClose").addEventListener("click", () => $("quadDialog").close());
+$("conflictAllMine").addEventListener("click", () => setAllConflictChoices("mine"));
+$("conflictAllIris").addEventListener("click", () => setAllConflictChoices("iris"));
+$("conflictApply").addEventListener("click", applyConflictChoices);
+$("conflictCancel").addEventListener("click", cancelConflictImport);
+$("conflictDialog").addEventListener("cancel", e => { e.preventDefault(); cancelConflictImport(); });
+$("importAgain").addEventListener("click", () => setImportState("ready"));
+
+$("autosave").addEventListener("change", toggleAutosave);
+$("saveFile").addEventListener("click", exportFile);
+$("loadFileBtn").addEventListener("click", () => $("loadFile").click());
+$("loadFile").addEventListener("change", e => importFile(e.target.files[0]));
+$("clearSaved").addEventListener("click", clearSaved);
+
+setupTimeInput($("dailyDue"));
+setupTimeInput($("stampTime"));
+setupTimeInput($("editTime"));
+setupTimeInput($("justStart"));
+setupTimeInput($("justEnd"));
+setupTimeInput($("justDuration"));
+
+/* Ripristino dal salvataggio automatico, se attivo */
+if (autosaveEnabled()) {
+  $("autosave").checked = true;
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      loadState(JSON.parse(saved));
+      showStorageMessage("Dati ripristinati dal salvataggio automatico.", "ok");
+    }
+  } catch (_) {
+    showStorageMessage("Salvataggio automatico non leggibile: si riparte vuoti.", "error");
+  }
+}
+
+recalculate();
+updateAddButton();
+refreshImportBox();
+
+/* ================================================================== */
+/*  CALCOLATRICE ORARI (sezione indipendente, vedere R13)             */
+/*  Non legge né modifica lo stato delle timbrature.                  */
+/* ================================================================== */
+
+let calcItems = [];   /* { id, sign: +1 | -1, minutes } in ordine di inserimento */
+let calcNextId = 1;
+
+/* Formatta minuti con segno: -5 -> "-00:05", 1800 -> "30:00" (nessun modulo 24h). */
+function formatSignedMinutes(total) {
+  const sign = total < 0 ? "-" : "";
+  const abs = Math.abs(Math.round(total));
+  return sign + pad2(Math.floor(abs / 60)) + ":" + pad2(abs % 60);
+}
+
+function updateCalcButtons() {
+  const invalid = parseTime($("calcTime").value) === null;
+  $("calcPlus").disabled = invalid;
+  $("calcMinus").disabled = invalid;
+}
+
+function calcAdd(sign) {
+  const minutes = parseTime($("calcTime").value);
+  if (minutes === null) return;
+
+  calcItems.push({ id: calcNextId++, sign, minutes });
+  $("calcTime").value = "";
+  updateCalcButtons();
+  renderCalc();
+  $("calcTime").focus();   /* pronto per il valore successivo */
+}
+
+function calcRemove(id) {
+  calcItems = calcItems.filter(i => i.id !== id);
+  renderCalc();
+}
+
+function calcClearAll() {
+  calcItems = [];
+  calcNextId = 1;
+  $("calcTime").value = "";
+  updateCalcButtons();
+  renderCalc();
+}
+
+/* Somma algebrica di tutta la tabella + ridisegno tabella. */
+function renderCalc() {
+  const total = calcItems.reduce((sum, i) => sum + i.sign * i.minutes, 0);
+  $("calcResult").textContent = formatSignedMinutes(total);
+
+  const body = $("calcBody");
+  body.innerHTML = "";
+
+  if (!calcItems.length) {
+    body.innerHTML = '<tr><td colspan="3" class="empty">Nessun orario inserito.</td></tr>';
+    return;
+  }
+
+  for (const item of calcItems) {
+    const tr = document.createElement("tr");
+
+    const opCell = document.createElement("td");
+    opCell.className = "calc-op";
+    opCell.textContent = item.sign > 0 ? "+" : "−";
+
+    const timeCell = document.createElement("td");
+    timeCell.textContent = formatMinutes(item.minutes);
+
+    const actions = document.createElement("td");
+    actions.className = "actions";
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "rimuovi";
+    remove.addEventListener("click", () => calcRemove(item.id));
+    actions.appendChild(remove);
+
+    tr.append(opCell, timeCell, actions);
+    body.appendChild(tr);
+  }
+}
+
+/* Stessa maschera HH:MM del campo timbratura; Invio = "+" */
+setupTimeInput($("calcTime"));
+$("calcTime").addEventListener("input", updateCalcButtons);
+$("calcTime").addEventListener("blur", updateCalcButtons);
+$("calcTime").addEventListener("keydown", e => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    calcAdd(+1);
+  }
+});
+$("calcPlus").addEventListener("click", () => calcAdd(+1));
+$("calcMinus").addEventListener("click", () => calcAdd(-1));
+$("calcClear").addEventListener("click", calcClearAll);
+
+renderCalc();
+updateCalcButtons();
+
+/* ================================================================== */
+/*  STRUMENTI · FILTRO A WHITELIST (R20)                               */
+/* ================================================================== */
+
+/* Parole ammesse (minuscolo, senza accenti). Tutto il resto diventa "▪". */
+const IRIS_WORDS = new Set((
+  "data date giorno giorni gg entrata entrate uscita uscite ingresso ingressi " +
+  "timbratura timbrature timbr orario orari ora ore teorico teorica teoriche teorici " +
+  "lavorato lavorata lavorate lavorati lavoro totale totali tot saldo saldi " +
+  "straordinario straordinari strao ferie permesso permessi causale causali " +
+  "assenza assenze presenza presenze mensa pausa pranzo debito debiti credito " +
+  "crediti eccedenza recupero recuperi festivo festivi festivita riposo riposi " +
+  "malattia missione trasferta smart working agile telelavoro flessibilita " +
+  "flessibile flex turno turni mese anno settimana cartellino riepilogo dettaglio " +
+  "anomalia anomalie giustificativo giustificativi note nota tipo verso terminale " +
+  "rilevatore dalle alle dal al da del della delle dei di il lo la le gli in per " +
+  "con su ok si no non inizio fine minuti min hh mm ordinario ordinaria ordinarie " +
+  "nominale dovuto dovuta dovute residuo residui residue maturato maturati godute " +
+  "goduti spettanti banca cumulo compensativo compensativi notturno notturne " +
+  "reperibilita buono buoni pasto ticket mancata omessa omesse rientro rientri " +
+  "iris orologio esterno interno servizio uff ufficio inserita inserite " +
+  "manuale automatica annullata annullate valida valide giornaliero giornaliera " +
+  "lunedi martedi mercoledi giovedi venerdi sabato domenica " +
+  "lun mar mer gio ven sab dom " +
+  "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre " +
+  "novembre dicembre gen feb apr mag giu lug ago set ott nov dic " +
+  "lu ma me gi ve sa do gg unic nl pb recpb trasa rcoms mvism rca vuoto sequenza " +
+  "rilevazione neg str dovute rese liquidato fasce cod res resid fruito comp corr " +
+  "prec ass compensativi addebitati recuperare viaggio compensabili maggiorato ind lav"
+).split(/\s+/));
+
+function irisNormalizeWord(w) {
+  return w.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+/*
+ * Filtra una stringa tenendo solo: date, orari (anche con segno o decimali),
+ * numeri di 1-2 cifre, anni 19xx/20xx, singole lettere, parole della
+ * whitelist e punteggiatura. Il resto diventa "▪" (sequenze accorpate).
+ * Le sequenze che mescolano lettere e cifre (codici, codice fiscale,
+ * targhe...) vengono oscurate per intero, salvo forme tipo "E08:02" o
+ * "08:02U". I segmenti tra  e  (etichette immagine già
+ * filtrate) passano invariati.
+ */
+function irisFilterText(text) {
+  const segRe = /[^]*|\s+|[A-Za-zÀ-ÖØ-öø-ÿ0-9]+(?:[:.,\/\-][A-Za-zÀ-ÖØ-öø-ÿ0-9]+)*|./gu;
+  const tokenRe = /\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}|[+\-]?\d{1,3}[:.,]\d{2}|\d{1,2}[\/\-]\d{1,2}(?!\d)|\d+|[A-Za-zÀ-ÖØ-öø-ÿ]+|./gu;
+  const out = [];
+
+  const filterToken = t => {
+    if (/^\d+$/.test(t)) return t.length <= 2 || /^(19|20)\d{2}$/.test(t) ? t : "▪";
+    if (/^[A-Za-zÀ-ÖØ-öø-ÿ]+$/u.test(t)) {
+      return t.length === 1 || IRIS_WORDS.has(irisNormalizeWord(t)) ? t : "▪";
+    }
+    if (/\d/.test(t)) return t;            /* date e orari riconosciuti */
+    return t === "@" ? "▪" : t;            /* punteggiatura */
+  };
+
+  /* Indirizzi e-mail e web oscurati per intero */
+  text = text
+    .replace(/[^\s\uE000\uE001]*@[^\s\uE000\uE001]*/g, " ▪ ")
+    .replace(/(?:https?:\/\/|www\.)[^\s\uE000\uE001]*/gi, " ▪ ");
+
+  for (const m of text.matchAll(segRe)) {
+    const seg = m[0];
+    if (seg.startsWith("")) { out.push(seg.slice(1, -1)); continue; }
+    if (/^\s+$/.test(seg)) { out.push(" "); continue; }
+
+    const hasLetter = /[A-Za-zÀ-ÖØ-öø-ÿ]/u.test(seg);
+    const hasDigit = /\d/.test(seg);
+    /* Forme del cartellino ammesse: E0809, U1423-3, 0900-0913:PB, 0025:PB, GG:LA, 0NL */
+    const irisForm =
+      /^[EUeu]\d{4}(-\d{1,2})?$/.test(seg) ||
+      /^\d{4}(-\d{4})?:[A-Z]{2,6}$/.test(seg) ||
+      /^GG:[A-Z]{2,6}$/.test(seg) ||
+      /^0[A-Z]{1,3}$/.test(seg);
+    if (irisForm) { out.push(seg); continue; }
+    if (hasLetter && hasDigit &&
+        !/^[A-Za-z]{1,2}[+\-]?\d{1,2}[:.]\d{2}$/.test(seg) &&
+        !/^[+\-]?\d{1,2}[:.]\d{2}[A-Za-z]{1,2}$/.test(seg)) {
+      out.push("▪");
+      continue;
+    }
+    for (const t of seg.matchAll(tokenRe)) out.push(filterToken(t[0]));
+  }
+
+  return out.join("")
+    .replace(/▪([.\-_@]?▪)+/g, "▪")
+    .replace(/▪(\s*▪)+/g, "▪")
+    .replace(/ {2,}/g, " ")
+    .trim();
+}
+
+/* Nome file di un'immagine, solo se fatto di sole lettere (es. "entrata.gif"). */
+function irisImageLabel(img) {
+  const alt = irisFilterText(img.getAttribute("alt") || img.getAttribute("title") || "");
+  const src = (img.getAttribute("src") || "").split(/[?#]/)[0].split("/").pop();
+  const file = /^[A-Za-z_\-]{1,20}\.(gif|png|jpe?g|svg|ico)$/i.test(src) ? src : "";
+  const parts = [alt && alt !== "▪" ? alt : "", file].filter(Boolean);
+  /* Racchiusa tra \uE000 e \uE001 per non essere filtrata di nuovo. */
+  return "\uE000[img" + (parts.length ? ": " + parts.join(" ") : "") + "]\uE001";
+}
+
+/*
+ * Converte l'HTML degli appunti in testo filtrato che mantiene la struttura:
+ *   "R: cella | cella | ..." per ogni riga di tabella "foglia" (senza
+ *   tabelle annidate), con marcatori {th} per intestazioni e {cN}/{rN} per
+ *   colspan/rowspan; "T: ..." per il testo fuori dalle tabelle.
+ * DOMParser non esegue script; attributi, link e campi vengono ignorati.
+ */
+function irisFilterHtml(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  doc.querySelectorAll("script, style, noscript, template, head, input, select, textarea, option, iframe, object, embed").forEach(n => n.remove());
+
+  const lines = [];
+  let textBuf = "";
+  const BLOCKS = new Set(["DIV","P","BR","LI","UL","OL","H1","H2","H3","H4","H5","H6","TABLE","TBODY","THEAD","TFOOT","TR","SECTION","ARTICLE","HEADER","FOOTER","FORM","FIELDSET","DL","DT","DD","CAPTION","HR"]);
+
+  const flushText = () => {
+    const t = irisFilterText(textBuf);
+    if (t && t !== "▪") lines.push("T: " + t);
+    textBuf = "";
+  };
+
+  const cellText = cell => {
+    let t = "";
+    const walk = n => {
+      if (n.nodeType === Node.TEXT_NODE) t += n.nodeValue;
+      else if (n.nodeType === Node.ELEMENT_NODE) {
+        if (n.tagName === "IMG") t += " " + irisImageLabel(n) + " ";
+        else if (n.tagName === "BR") t += " / ";
+        else { n.childNodes.forEach(walk); if (BLOCKS.has(n.tagName)) t += " "; }
+      }
+    };
+    cell.childNodes.forEach(walk);
+    return irisFilterText(t);
+  };
+
+  const walk = node => {
+    if (node.nodeType === Node.TEXT_NODE) { textBuf += node.nodeValue; return; }
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+
+    if (node.tagName === "TR" && !node.querySelector("tr")) {
+      flushText();
+      const cells = [...node.children].filter(c => c.tagName === "TD" || c.tagName === "TH");
+      const parts = cells.map(c => {
+        let mark = c.tagName === "TH" ? "{th}" : "";
+        const cs = Number(c.getAttribute("colspan") || 1);
+        const rs = Number(c.getAttribute("rowspan") || 1);
+        if (cs > 1) mark += "{c" + cs + "}";
+        if (rs > 1) mark += "{r" + rs + "}";
+        return mark + cellText(c);
+      });
+      if (parts.some(p => p.replace(/\{[^}]*\}|▪/g, "").trim() !== "")) {
+        lines.push("R: " + parts.join(" | "));
+      }
+      return;
+    }
+
+    if (node.tagName === "IMG") { textBuf += " " + irisImageLabel(node) + " "; return; }
+
+    const isBlock = BLOCKS.has(node.tagName);
+    if (isBlock) flushText();
+    if (node.tagName === "TABLE" && !node.querySelector("table")) lines.push("=== tabella ===");
+    node.childNodes.forEach(walk);
+    if (isBlock) flushText();
+  };
+
+  walk(doc.body || doc.documentElement);
+  flushText();
+  return lines.join("\n");
+}
+
+/* Testo semplice: ogni riga diventa "R:" con celle separate da tabulazione. */
+function irisFilterPlain(text) {
+  return text.split(/\r?\n/)
+    .map(line => line.split("\t").map(irisFilterText))
+    .filter(cells => cells.some(c => c && c !== "▪"))
+    .map(cells => (cells.length > 1 ? "R: " : "T: ") + cells.join(" | "))
+    .join("\n");
+}
+
+function irisBrowserName() {
+  const ua = navigator.userAgent;
+  const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox"
+    : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "altro";
+  const os = /Windows/.test(ua) ? "Windows" : /Mac OS X/.test(ua) ? "macOS"
+    : /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iOS"
+    : /Linux/.test(ua) ? "Linux" : "altro";
+  return browser + " / " + os;
+}
+
+
+/* ================================================================== */
+/*  STRUMENTI · ESEMPIO FILTRATO PER L'ASSISTENZA (R20)                */
+/*  Serve solo se IRIS cambia formato: produce una versione senza dati */
+/*  personali (whitelist) da incollare in chat. L'originale non viene  */
+/*  conservato né mostrato.                                            */
+/* ================================================================== */
+
+let irisFiltered = "";   /* unico dato conservato: la versione filtrata */
+
+function toolsShowMessage(text, type = "") {
+  const el = $("toolsMessage");
+  el.textContent = text;
+  el.className = "message" + (type ? " " + type : "");
+}
+
+function toolsProcess(html, plain) {
+  let body = "";
+  let source = "";
+  if (plain && plain.trim() && /RILEVAZIONE\s+DEL\s+MESE/i.test(plain)) {
+    body = plain.split(/\r?\n/).map(l => irisFilterText(l)).filter(l => l && l !== "▪").map(l => "T: " + l).join("\n");
+    source = "testo PDF";
+  } else if (html && html.trim()) {
+    body = irisFilterHtml(html);
+    source = "html";
+  }
+  if (!body && plain && plain.trim()) {
+    body = irisFilterPlain(plain);
+    source = "testo";
+  }
+  if (!body) {
+    toolsShowMessage("Negli appunti non c'è testo utilizzabile.", "error");
+    return;
+  }
+  const rows = (body.match(/^R: /gm) || []).length;
+  irisFiltered = "[Cartellino IRIS filtrato · formato: " + source + " · browser: " +
+    irisBrowserName() + " · righe tabella: " + rows + "]\n" + body;
+  $("toolsPreview").textContent = irisFiltered;
+  $("toolsPreview").hidden = false;
+  $("toolsCopy").disabled = false;
+  $("toolsClear").disabled = false;
+  toolsShowMessage("Esempio filtrato pronto: controllalo, poi premi \"Copia per Claude\".", "ok");
+}
+
+async function toolsReadClipboard() {
+  try {
+    let html = "", plain = "";
+    if (navigator.clipboard && navigator.clipboard.read) {
+      for (const item of await navigator.clipboard.read()) {
+        if (!html && item.types.includes("text/html")) html = await (await item.getType("text/html")).text();
+        if (!plain && item.types.includes("text/plain")) plain = await (await item.getType("text/plain")).text();
+      }
+    } else if (navigator.clipboard && navigator.clipboard.readText) {
+      plain = await navigator.clipboard.readText();
+    }
+    toolsProcess(html, plain);
+  } catch (_) {
+    toolsShowMessage("Il browser non ha consentito la lettura: clicca nel riquadro tratteggiato e premi Ctrl+V.", "error");
+  }
+}
+
+async function toolsCopy() {
+  if (!irisFiltered) return;
+  let ok = false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(irisFiltered);
+      ok = true;
+    }
+  } catch (_) { ok = false; }
+  if (!ok) {
+    const ta = document.createElement("textarea");
+    ta.value = irisFiltered;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
+    ta.remove();
+  }
+  toolsShowMessage(ok
+    ? "Versione filtrata copiata negli appunti: incollala nella chat con Claude."
+    : "Copia non riuscita: seleziona il testo dell'anteprima e copialo a mano.",
+    ok ? "ok" : "error");
+}
+
+function toolsClear() {
+  irisFiltered = "";
+  $("toolsPreview").textContent = "";
+  $("toolsPreview").hidden = true;
+  $("toolsCopy").disabled = true;
+  $("toolsClear").disabled = true;
+  toolsShowMessage("");
+}
+
+$("toolsPasteZone").addEventListener("paste", e => {
+  e.preventDefault();
+  e.stopPropagation();
+  toolsProcess(e.clipboardData.getData("text/html"), e.clipboardData.getData("text/plain"));
+});
+$("toolsRead").addEventListener("click", toolsReadClipboard);
+$("toolsCopy").addEventListener("click", toolsCopy);
+$("toolsClear").addEventListener("click", toolsClear);
+/* Il riquadro accetta solo l'incolla, non la digitazione. */
+$("toolsPasteZone").addEventListener("beforeinput", e => {
+  if (e.inputType !== "insertFromPaste") e.preventDefault();
+});
+</script>
+</body>
+</html>

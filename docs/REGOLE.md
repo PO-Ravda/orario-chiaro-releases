@@ -1,0 +1,406 @@
+# Orario chiaro: regole di calcolo
+
+Estratto della documentazione tecnica contenuta in testa a `index.html` (versione 1.0.0).
+Il testo è scritto per essere letto anche da un assistente AI: allegando `index.html` a una richiesta di modifica si fornisce tutto il contesto.
+
+## 1. Scopo
+
+```text
+Pagina per gestire le giornate lavorative di un dipendente della Regione
+Valle d'Aosta: timbrature e giustificativi inseriti a mano o importati da
+IRIS (IrisWEB, applicativo presenze), calcolo di ore lavorate, assenze nella
+fascia obbligatoria 09:00-12:00, ore mancanti, straordinari, uscita prevista
+e uscita minima, con confronto con i totali calcolati da IRIS.
+Contiene anche una calcolatrice di orari indipendente.
+```
+
+## 2. Glossario
+
+```text
+- Giornata: dati di una data (chiave "AAAA-MM-GG"). La pagina gestisce più
+  giornate, una visualizzata alla volta (currentKey).
+- Timbratura: { id, time, direction "E"|"U", auto, service, iris }
+  (il campo "conflict" dei salvataggi precedenti è ignorato).
+- Giornata: { key, due, dueManual, recover, stamps, justs, iris, sent }
+  con sent = { chiave operazione: "AAAA-MM-GG" } (R24).
+- Giustificativo: { id, code, kind, start, end, minutes, auto, iris }.
+  kind: "interval" (dalle/alle), "duration" (durata), "day" (giornata intera).
+- auto: true = importato da IRIS e mai modificato ("Automatico", barra blu).
+  Qualsiasi modifica rende la voce manuale; il valore IRIS originale resta
+  in "iris" per il tooltip. Tornando esattamente al valore IRIS la voce
+  ridiventa automatica.
+- Intervallo lavorato: coppia ENTRATA -> USCITA consecutiva.
+- Uscita sbilanciata: USCITA senza ENTRATA aperta che la preceda.
+- Entrata sbilanciata: ENTRATA seguita da un'altra ENTRATA senza USCITA.
+  L'ultima entrata ancora aperta non è sbilanciata (si è al lavoro).
+- Orario dovuto del giorno: default 07:12, da IRIS se importato, oppure
+  impostato a mano per il singolo giorno (es. 06:00 per il continuato).
+- Fascia obbligatoria: 09:00-12:00. Fascia pausa pranzo: 12:00-14:59.
+- Periodo coperto: lavoro (timbrature e TRASA) più giustificativi a
+  intervallo che coprono tempo.
+```
+
+## 3. Regole funzionali (requisiti)
+
+```text
+R1  Formato orari
+    - Campi orario HH:MM con maschera automatica: si digitano solo cifre,
+      i ":" vengono inseriti da soli; ore > 23 -> 23, minuti > 59 -> 59.
+    - Nello stesso minuto sono ammesse un'USCITA e un'ENTRATA (es. U 09:15
+      ed E 09:15); vietato solo il doppione con stesso orario E stesso
+      verso (al massimo due timbrature per minuto). Il pulsante
+      "Inserisci" si disabilita solo per il doppione vero.
+
+R2  Orario dovuto del giorno
+    - Default 07:12; se il giorno è importato da IRIS si usa il dovuto IRIS
+      (H lav. - flessibilità; 0 nei giorni festivi/non lavorativi).
+    - Modificabile per il solo giorno visualizzato; "Ripristina" torna al
+      valore di riferimento (IRIS o 07:12).
+    - Usato da ore mancanti e uscita prevista. NON usato dagli straordinari.
+
+R3  Ordinamento e accoppiamento
+    - Timbrature sempre trattate in ordine di orario; nello stesso minuto
+      prima l'USCITA e poi l'ENTRATA (compareStamps): vale per calcoli,
+      tabella e riconoscimento delle sbilanciate.
+    - Coppie che si toccano (U ed E nello stesso minuto) formano un unico
+      periodo: nessuna assenza tra le due e pausa pranzo valutata sulla
+      fine del periodo complessivo.
+    - Ogni ENTRATA apre un intervallo; una seconda ENTRATA consecutiva
+      sostituisce la precedente, che diventa sbilanciata.
+    - Ogni USCITA chiude l'intervallo aperto; un'USCITA senza entrata
+      aperta è sbilanciata. Le sbilanciate: riga rossa, testo bianco,
+      escluse dai calcoli.
+    - Timbrature per servizio (IRIS "-3"): etichetta "servizio", stesse
+      regole delle altre.
+
+R4  Pausa pranzo
+    - Si attiva alla fine del PRIMO periodo coperto (lavoro, TRASA o
+      giustificativo a intervallo) che termina tra 12:00 e 14:59 e dura
+      30 minuti da quel momento.
+    - Da lavoro e giustificativi si sottrae la parte che si sovrappone alla
+      pausa (pausa minima di 30 minuti).
+    - Un giustificativo a intervallo può coprire la pausa pranzo
+      (es. RCOMS 09:00-15:00: nessuna pausa decurtata).
+    - Eccezione 6 ore: nessuna pausa se dovuto = 06:00 ed esistono
+      esattamente 2 timbrature E -> U di durata esatta 6 ore.
+
+R5  Tabella del giorno
+    - Colonne: Origine, Verso/Tipo, Orario, Ore lavorate/Effetto, Azioni.
+    - Origine: "IRIS" con barra blu (automatica) oppure "manuale";
+      "manuale ✎" se era IRIS ed è stata modificata (tooltip con il valore
+      IRIS).
+    - Righe dei giustificativi senza orario (durata, giornata intera) in
+      cima, le altre in ordine di orario insieme alle timbrature.
+    - Ore lavorate sulla riga di USCITA, al netto della pausa; intervalli
+      decurtati in giallo con "(-HH:MM pausa)"; entrata aperta dentro la
+      pausa già gialla con la decurtazione prevista.
+    - Giustificativi: etichetta colorata con il codice, orario o durata,
+      effetto sul totale (+/-), "(eccedente HH:MM)" se ridotto da R17.
+
+R6  Totale ore di lavoro (come "H lav." di IRIS)
+    - Lavoro netto: unione di coppie di timbrature e TRASA (senza doppioni)
+      meno la pausa.
+    - + giustificativi a intervallo che coprono tempo (solo la parte non
+      già lavorata), con la regola R17 per la parte fuori 9-12.
+    - + giustificativi a durata (con R17).
+    - + 07:12 per ogni giustificativo a giornata intera.
+    - - RECPB (durata o lunghezza dell'intervallo).
+    - L'entrata aperta non contribuisce. Minimo 00:00.
+
+R7  Assenze fascia 9-12
+    - Parte della fascia 09:00-12:00 non coperta da lavoro, TRASA,
+      giustificativi a intervallo o presenza in corso (entrata aperta).
+    - I giustificativi a DURATA non riducono le assenze 9-12.
+    - Comprende ritardo, uscite con rientro, uscita anticipata.
+    - 00:00 senza dati o con giustificativo a giornata intera.
+
+R8  Ore mancanti
+    - Orario dovuto del giorno - Totale ore di lavoro, minimo 00:00.
+
+R9  Straordinari
+    - (Totale ore + Assenze 9-12) - 07:12, minimo 00:00: si considera
+      sempre coperta la fascia 9-12; soglia SEMPRE 07:12 (come IRIS),
+      anche se il dovuto del giorno è diverso.
+
+R10 Orario di uscita previsto e uscita minima (06:00)
+    - computeExit(analisi, obiettivo, recupera): obiettivo = dovuto del
+      giorno (uscita prevista) oppure 06:00 (uscita minima).
+    - L'uscita minima usa SEMPRE il totale reale (recupera = vero): le
+      assenze 9-12 non si considerano coperte, perché il minimo di 06:00
+      vale sulle ore effettive più i giustificativi presenti (come IRIS e
+      come l'avviso "Sotto le 06:00"). Un permesso previsto va inserito
+      come giustificativo per essere conteggiato.
+    - Tempo da recuperare = obiettivo - Totale ore,
+      meno le Assenze 9-12 se "Recupera assenze 9-12" NON è spuntato
+      (assenze coperte da permesso: fascia considerata lavorata).
+    - Calcolato con qualsiasi numero di timbrature. Partenza = ultima
+      timbratura; se è un'USCITA si ipotizza il rientro immediato (e le
+      assenze 9-12 si ricalcolano con presenza da quell'ora).
+    - Partenza dentro la pausa già attivata -> spostata a fine pausa.
+    - Pausa non ancora fatta -> si aggiungono sempre 30 minuti, tranne
+      con obiettivo 06:00 (continuato).
+    - Singola coppia E -> U con obiettivo 06:00: uscita + tempo da
+      recuperare, senza pausa.
+    - Visualizzazione: orario; "dovuto raggiunto" / "06:00 raggiunte" se
+      il tempo da recuperare è <= 0; "-" in rosso se non calcolabile
+      (dovuto 0, nessun dato).
+    - Esempio: E09:00 U10:00 E11:00 U12:00 E13:00, dovuto 07:12
+      -> Totale 02:00, Assenze 9-12 01:00, Ore mancanti 05:12
+      -> senza spunta 13:00 + 05:12 - 01:00 = 17:12; con spunta 18:12.
+
+R11 Modifica timbratura
+    - Finestra con orario e verso (pulsanti E/U cliccabili su tutta
+      l'area); Invio conferma (Annulla se il focus è su Annulla); Esc annulla.
+    - Una timbratura IRIS modificata diventa manuale (vedi glossario).
+
+R12 Confronto con IRIS (cartina di tornasole)
+    - Sotto "Totale ore di lavoro": "IRIS: HH:MM ✓" se coincide con H lav.
+      di IRIS, "≠" se diverso (con "(giorno modificato)" se corretto a
+      mano), "IRIS: non conteggiato" se IRIS segnala timbrature non in
+      sequenza. Solo informativo.
+
+R13 Giorni e calendario
+    - Sezione "Giorno" in alto: data, ◀ ▶ tra i giorni disponibili, "Oggi",
+      etichette (Importato da IRIS, IRIS modificato, manuale, festivo, oggi),
+      orario dovuto del giorno, "Ripristina importazione".
+    - Calendario mensile: cliccabili solo i giorni disponibili (importati,
+      con dati, oggi); festivi/non lavorativi su fondo grigio; puntino
+      blu = IRIS intatto, arancione = modificato o manuale, rosso = avvisi;
+      codice in piccolo per le giornate intere (LA, FERIE...).
+    - Ogni giorno ricorda le proprie correzioni, il dovuto e la spunta.
+    - Dopo un'importazione si apre oggi se compreso, altrimenti l'ultimo
+      giorno importato non futuro.
+
+R14 Inserimento, rimozione, "Elimina tutto"
+    - Inserimento sul giorno visualizzato; il verso proposto si alterna.
+    - "rimuovi" elimina subito la voce (anche se IRIS: per riaverla
+      "Ripristina importazione").
+    - "Elimina tutto" (con conferma) cancella tutti i giorni e i dati
+      importati, torna a oggi con dovuto 07:12.
+    - "Ripristina importazione" (con conferma) riporta SOLO il giorno
+      visualizzato ai dati IRIS, eliminando correzioni, voci manuali e
+      spunte "richiesta inviata".
+
+R15 Importa da IRIS (testo del PDF "Stampa cartellino")
+    - In IRIS: Stampa cartellino -> PDF; Ctrl+A, Ctrl+C (Firefox, browser
+      o Acrobat Reader, anche più mesi). Nella pagina: pulsante "Importa"
+      del percorso guidato (R22). Ctrl+V fuori dai campi funziona ancora
+      ma non è indicato nelle istruzioni.
+    - Il cartellino interattivo web NON contiene le timbrature: se
+      incollato, la pagina lo riconosce e lo segnala.
+    - Formato riconosciuto (parseIrisPdfText):
+        "RILEVAZIONE DEL MESE DI <mese> <anno>" -> mese e anno
+        riga giorno: "ma 01 ...", "do*06" (* = festivo)
+        timbrature: E0809 U1246 (e/u minuscole = aggiunte e autorizzate,
+                    sono comunque automatiche); suffisso -3 = servizio;
+                    U ed E nello stesso minuto restano entrambe
+        giustificativi: 0900-0913:PB (intervallo), 0025:PB (durata),
+                    GG:LA (giornata intera)
+        totali a fine riga (ore sempre a 2 cifre, anche su una riga a
+                    sé): "07.14 00.02" o attaccati "07.1400.02" =
+                    H lav. e flessibilità; un solo numero negativo =
+                    solo flessibilità (giorno vuoto); un solo positivo =
+                    H lav. con flessibilità 0
+        note: "Giorno vuoto", "TIMBRATURE NON IN SEQUENZA"
+        il contenuto di un giorno può continuare sulle righe successive
+        fino ai suoi totali; la riga dei totali del mese (solo numeri,
+        almeno 3 valori, es. "146.3205.09 -02.37"), intestazioni ripetute
+        e riepiloghi vengono ignorati.
+    - Dovuto IRIS del giorno = H lav. - flessibilità; 0 se il giorno non
+      ha totali (sabati, domeniche, festivi).
+    - Applicazione per giorno:
+        giorno nuovo -> dati IRIS;
+        giorno esistente -> riconciliazione voce per voce (R24), senza
+          domande. Per un giorno con soli dati manuali ogni voce manuale
+          è un'aggiunta: se IRIS ha la stessa voce (orario E verso)
+          diventa IRIS, altrimenti resta (manuale e IRIS con verso
+          diverso nello stesso minuto convivono).
+
+R16 Giustificativi
+    Codice | effetto                    | forme ammesse
+    PB     | copre tempo (+)            | intervallo, durata
+    RECPB  | toglie tempo (-)           | intervallo, durata
+    TRASA  | conta come lavoro          | intervallo (unito alle timbrature)
+    FERIE  | copre tempo (+), min 02:00 | intervallo, durata, giornata
+    LA     | giornata intera = 07:12    | giornata
+    RCOMS  | copre tempo (+)            | intervallo, durata, giornata
+    MVISM  | copre tempo (+)            | intervallo, durata, giornata
+    - Codici diversi importati da IRIS: trattati come copertura di tempo,
+      con avviso.
+    - "+ Giustificativo": finestra con tipo, forma (solo quelle ammesse),
+      dalle/alle o durata; Invio conferma. Modifica e rimozione come le
+      timbrature; un giustificativo IRIS modificato diventa manuale.
+    - Casi particolari di TRASA (pause interne non timbrate): non gestiti.
+
+R17 Regola anti-straordinario sui giustificativi
+    - La parte di un giustificativo a intervallo DENTRO 09:00-12:00 conta
+      sempre per intero (anche se genera straordinari).
+    - La parte FUORI dalla fascia e le durate contano solo fino a portare
+      il totale a 07:12: l'eccedenza non conta ed è segnalata.
+    - Esempio: lavoro 09-11 e 14-19, MVISM 11-13 -> MVISM conta 11-12,
+      12-13 eccedente; totale 08:00, straordinari 00:48.
+
+R18 Avvisi (sotto il riepilogo; puntino rosso nel calendario)
+    - Timbrature sbilanciate.
+    - Codice non gestito; FERIE sotto le 02:00; giustificativo eccedente.
+    - Giornata intera insieme ad altre voci.
+    - Trasferte (R23): servizio non coperto da TRASA; timbratura normale
+      dentro un TRASA.
+    - Solo giorni passati: totale sotto 06:00 ("serve un giustificativo di
+      HH:MM"); assenze 9-12 non giustificate.
+    - Uscita minima successiva all'uscita prevista (senza spunta e con
+      assenze 9-12): la prevista le considera coperte da permesso, la
+      minima no.
+    - Note di IRIS (informative).
+
+R19 Salvataggio (facoltativo)
+    - "Salva automaticamente in questo browser" (localStorage, spento di
+      default): salva a ogni modifica e ripristina all'apertura; togliendo
+      la spunta i dati salvati vengono cancellati.
+    - "Salva su file" (JSON) e "Carica da file" (sostituisce, con conferma).
+    - "Cancella dati salvati" svuota il browser (la pagina aperta resta).
+    - Si salvano solo giorni, orari, giustificativi, dovuti, spunte e
+      riferimenti IRIS: nessun dato personale.
+
+R20 Strumenti · esempio filtrato (sezione richiudibile in fondo)
+    - Serve se IRIS cambia formato: crea dal contenuto copiato una versione
+      senza dati personali da incollare nella chat con un'AI.
+    - Filtro a whitelist (irisFilterText): restano date, orari, numeri di
+      1-2 cifre, anni, singole lettere, parole e codici del cartellino
+      (IRIS_WORDS), forme E0809 / 0900-0913:PB / 0025:PB / GG:LA / 0NL, e
+      punteggiatura. Il resto diventa "▪": nomi, matricola, e-mail, codici
+      misti lettere/cifre. Limite: un dato personale in forma di data
+      passa il filtro, l'utente controlla l'anteprima.
+    - Pulsante "Crea esempio dagli appunti" o Ctrl+V nel riquadro
+      tratteggiato; "Copia per Claude" sostituisce gli appunti.
+
+R26 Quadratura cartellino
+    - Pulsante nella riga ridotta del riquadro di importazione:
+      "Quadratura cartellino (N)" (arancione) oppure "Cartellino in
+      quadratura ✓" (verde) se N = 0. N = movimenti aperti del MESE del
+      giorno visualizzato (trasferte + giustificativi + timbrature +
+      ancora scoperti), comprese le richieste già inviate.
+    - Finestra "Quadratura cartellino · <mese>" con quattro blocchi:
+        Trasferte (TRASA): giorno, dalle-alle, azione;
+        Giustificativi (altri codici): giorno, tipo, forma, azione;
+        Timbrature: giorno, movimento (es. "E 14:27 -> U 14:27"), azione;
+        Ancora scoperti: avvisi del giorno senza movimento previsto
+          (sotto le 06:00, assenze 9-12 non giustificate, servizio non
+          coperto da TRASA).
+      Azioni: da inserire (aggiunta), da modificare (correzione, con il
+      valore IRIS), da annullare (voce IRIS cancellata), dalle operazioni
+      locali (R24).
+    - Spunta "inviata" su ogni movimento: salva la data (day.sent) e la
+      voce passa allo stato "in attesa" (R24); riga in grigio con "inviata
+      il gg/mm/aaaa". Il movimento sparisce quando IRIS si allinea.
+    - "Copia elenchi": testo con le quattro sezioni, da incollare dove si
+      vuole.
+
+R25 Finestra di confronto per i conflitti
+    - Si apre all'importazione solo se almeno un giorno è in conflitto
+      (R24: una voce corretta per cui IRIS ha un terzo valore). Prima della
+      scelta nulla viene modificato (planImport).
+    - Per ogni giorno: due colonne affiancate, "La tua versione" e "IRIS
+      nuova importazione", con le voci presenti da una parte sola in
+      giallo e il totale di ciascuna; scelta "Tieni la mia" (predefinita)
+      o "Usa IRIS". Comandi rapidi "Tieni tutte le mie" e "Usa tutte
+      quelle di IRIS".
+    - "Applica scelte" importa tutto (commitImport): "Usa IRIS" riporta il
+      giorno ai dati IRIS; "Tieni la mia" mantiene la versione locale
+      riferendola alla nuova importazione (keepLocalVersion): le voci
+      uguali a IRIS tornano automatiche, le altre diventano da inserire.
+    - "Annulla importazione" (o Esc): non cambia nulla, nemmeno i giorni
+      nuovi; il riquadro di importazione torna pronto.
+
+R24 Stati delle voci e riconciliazione con IRIS
+    - Modifiche locali (localOps) rispetto all'ultima importazione:
+      add (voce aggiunta), mod (voce IRIS corretta, anche solo il verso:
+      valore originale in "iris"), del (voce IRIS cancellata). Ogni
+      operazione ha una chiave; day.sent[chiave] = data in cui la
+      richiesta è stata inviata in IRIS (spunta "inviata" nella
+      Quadratura cartellino, R26).
+    - Stati di una voce (colonna Origine, con barra colorata):
+        IRIS (blu)            dato IRIS, coincide;
+        da inserire (arancio) modifica non ancora richiesta in IRIS;
+        in attesa (viola)     richiesta inviata, manca l'autorizzazione;
+        manuale (nessuna)     giorno mai importato (es. oggi prima
+                              dell'importazione): non è un'azione su IRIS.
+      "✎" indica una correzione di una voce IRIS (tooltip: valore IRIS).
+    - Riconciliazione a ogni reimportazione (planReconcile e applyReconcile), confrontando
+      vecchia importazione, versione locale e nuova importazione:
+        voce non toccata          -> prende il nuovo valore IRIS;
+        corretta, IRIS = tuo valore -> ACCETTATA: torna IRIS, sparisce
+                                     dalle modifiche (e dalla spunta);
+        corretta, IRIS = vecchio  -> IN ATTESA: la correzione resta;
+        corretta, IRIS = terzo valore -> CONFLITTO: finestra di
+                                     confronto (R25);
+        aggiunta: accettata se IRIS la contiene, altrimenti resta;
+        cancellazione: accettata se IRIS non ha più la voce, altrimenti
+          resta cancellata.
+      Il dovuto impostato a mano per il giorno resta; altrimenti si
+      prende quello nuovo di IRIS.
+    - Esito: "Importati N giorni … · K correzioni accettate da IRIS
+      (gg/mm …) · C giorni con la tua versione mantenuta".
+    - Calendario: puntino viola se tutte le modifiche del giorno sono in
+      attesa; arancione se ce n'è almeno una da inserire.
+    - Una richiesta respinta non è riconoscibile (IRIS resta col vecchio
+      valore): si toglie la spunta o si annulla la correzione.
+
+R23 Trasferte e timbrature per servizio
+    - Le timbrature per servizio (IRIS "-3") sono informative: nei calcoli
+      contano come le altre. Senza TRASA il tempo fuori sede non è
+      lavorato (il buco in fascia 9-12 resta un'assenza). Con il TRASA,
+      trasferta e lavoro timbrato si uniscono senza doppi conteggi: la
+      trasferta prevale (R6).
+    - Avvisi (R18):
+      a) timbratura per servizio che non cade in nessun TRASA, estremi
+         compresi: "... non coperta da trasferta: inserisci il TRASA";
+         se l'altra timbratura dell'intervallo è normale si aggiunge
+         "verifica le timbrature in IRIS";
+      b) timbratura normale strettamente dentro un TRASA:
+         "... dentro la trasferta HH:MM-HH:MM: sovrapposizione parziale".
+    - Sui dati reali (07/07, 21/07, 06/08, 26/08, 01/12) nessun avviso;
+      il 10/12 (U 15:36 per servizio senza TRASA) è segnalato.
+
+R22 Riquadro "Importa da IRIS" (percorso guidato, macchina a stati)
+    - Quattro riquadri collegati da frecce con la condizione di passaggio:
+      1 In IRIS ("Stampa cartellino", "apri il PDF") -> "PDF aperto" ->
+      2 Seleziona tutto (Ctrl + A, nel PDF) -> "lascia i tasti" ->
+      3 Copia (Ctrl + C) -> "torna qui" -> 4 Importa (pulsante).
+      Sotto: riga di esito e due note (riservatezza; permesso del browser,
+      "Incolla" in Firefox). Sotto 760px i riquadri vanno in colonna.
+    - Stati (setImportState): "ready" (riquadro 4 evidenziato); "error"
+      (riquadro da cui ripartire in rosso con indicazione: appunti vuoti o
+      testo non riconosciuto -> 2; cartellino interattivo -> 1; lettura
+      bloccata dal browser -> 4, unico messaggio che cita Ctrl+V); "done"
+      (spunte verdi su tutti per 1,5 secondi) e poi "collapsed": una riga
+      "✓ Importati N giorni, dal … al …" con "Importa di nuovo".
+    - All'apertura, o dopo "Carica da file", se ci sono dati IRIS il
+      riquadro parte ridotto ("✓ Dati IRIS: N giorni, dal … al …"),
+      altrimenti parte in "ready". "Elimina tutto" lo riporta a "ready".
+
+R21 Calcolatrice orari (INDIPENDENTE dalle giornate)
+    - Campo orario con la stessa maschera (max 23:59), pulsanti grandi
+      "+" e "-" abilitati solo con orario valido; Invio = "+".
+    - Tabella in ordine di inserimento con "rimuovi"; risultato = somma
+      algebrica con segno e senza modulo 24 ore
+      (00:10 - 00:15 = -00:05; 20:00 + 10:00 = 30:00).
+    - "Azzera calcolatrice"; "Elimina tutto" NON la tocca.
+```
+
+## 5. Comportamenti noti e limiti
+
+```text
+- Giornata continua senza uscita tra 12:00 e 14:59: nessuna pausa
+  decurtata (come IRIS: es. E 07:51 / U 14:00 = 06:09).
+- TRASA con pause interne non timbrate: non gestite.
+- Non si può segnare a mano una timbratura come "per servizio": il dato
+  arriva solo da IRIS (le trasferte si inseriscono con "+ Giustificativo").
+- Richieste IRIS non ancora approvate non compaiono nel PDF: vanno
+  inserite a mano come giustificativi.
+- L'uscita prevista di IRIS (cartellino web) può differire: da indagare.
+- Ordine RECPB / regola R17: la soglia 07:12 della parte eccedente si
+  calcola dopo aver sottratto i RECPB.
+- Dopo l'inserimento il focus va sul pulsante "Inserisci" (disabilitato).
+- Uso da telefono: non ottimizzato (rimandato).
+```
