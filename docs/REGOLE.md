@@ -1,6 +1,6 @@
 # Orario chiaro: regole di calcolo
 
-Estratto della documentazione tecnica contenuta in testa a `index.html` (versione 1.0.0).
+Estratto della documentazione tecnica contenuta in testa a `index.html` (versione 1.1.0).
 Il testo è scritto per essere letto anche da un assistente AI: allegando `index.html` a una richiesta di modifica si fornisce tutto il contesto.
 
 ## 1. Scopo
@@ -257,7 +257,8 @@ R19 Salvataggio (facoltativo)
     - "Salva automaticamente in questo browser" (localStorage, spento di
       default): salva a ogni modifica e ripristina all'apertura; togliendo
       la spunta i dati salvati vengono cancellati.
-    - "Salva su file" (JSON) e "Carica da file" (sostituisce, con conferma).
+    - "Salva su file" (JSON) e "Carica da file" (sostituisce, con conferma;
+      versioni e conversione: R27).
     - "Cancella dati salvati" svuota il browser (la pagina aperta resta).
     - Si salvano solo giorni, orari, giustificativi, dovuti, spunte e
       riferimenti IRIS: nessun dato personale.
@@ -273,6 +274,28 @@ R20 Strumenti · esempio filtrato (sezione richiudibile in fondo)
       passa il filtro, l'utente controlla l'anteprima.
     - Pulsante "Crea esempio dagli appunti" o Ctrl+V nel riquadro
       tratteggiato; "Copia per Claude" sostituisce gli appunti.
+
+R27 Versioni e conversione dei salvataggi
+    - APP_VERSION (es. "1.1.0") = versione dell'applicazione: è mostrata
+      accanto al titolo "Orario chiaro", nel titolo della scheda del
+      browser ("Orario chiaro 1.1.0") e in fondo alla pagina, e deve
+      coincidere con il file VERSION (prova automatica). DATA_FORMAT = formato dei dati salvati.
+    - Il salvataggio (file e browser) contiene app, appVersion, version (=
+      formato), savedAt, currentKey, nextId, days. I salvataggi della 1.0.0
+      non hanno appVersion: sono indicati come "1.0.0 o precedente".
+    - Caricamento (migrateSave): formato uguale -> caricato; formato più
+      vecchio -> convertito con i convertitori DATA_MIGRATIONS in sequenza
+      (n -> n+1) e messaggio "dati convertiti dal formato X al formato Y
+      (salvati con la versione …)"; formato più nuovo -> rifiutato con
+      "creato con la versione …: aggiorna la pagina". normalizeDays
+      completa i campi mancanti.
+    - Salvataggio automatico convertito: prima di riscriverlo nel nuovo
+      formato si conserva l'originale nella chiave
+      "<chiave>-riserva-formato-<n>". Se non è caricabile, il salvataggio
+      automatico viene sospeso per non sovrascrivere i dati.
+    - Regola di sviluppo: se cambia la struttura dei dati, aumentare
+      DATA_FORMAT, aggiungere DATA_MIGRATIONS[formato precedente] e un
+      salvataggio di esempio in tests/fixtures/salvataggi/ con una prova.
 
 R26 Quadratura cartellino
     - Pulsante nella riga ridotta del riquadro di importazione:

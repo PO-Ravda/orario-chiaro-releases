@@ -1,5 +1,20 @@
 # Novità di Orario chiaro
 
+## 1.1.0 (16/12/2026)
+
+### Novità
+- Il numero di versione è visibile accanto al titolo, nella scheda del
+  browser e in fondo alla pagina.
+- I salvataggi (file e browser) registrano la versione con cui sono stati
+  creati.
+- I salvataggi di versioni precedenti vengono convertiti automaticamente al
+  formato attuale, con un messaggio e, per il salvataggio nel browser, una
+  copia di riserva dell'originale.
+- I file creati con una versione più recente vengono rifiutati con l'invito
+  ad aggiornare la pagina, invece di rischiare una lettura sbagliata.
+
+I salvataggi della 1.0.0 restano compatibili: si caricano senza perdere nulla.
+
 ## 1.0.0 (16/12/2026)
 
 Prima versione pubblica.

@@ -281,7 +281,8 @@
      - "Salva automaticamente in questo browser" (localStorage, spento di
        default): salva a ogni modifica e ripristina all'apertura; togliendo
        la spunta i dati salvati vengono cancellati.
-     - "Salva su file" (JSON) e "Carica da file" (sostituisce, con conferma).
+     - "Salva su file" (JSON) e "Carica da file" (sostituisce, con conferma;
+       versioni e conversione: R27).
      - "Cancella dati salvati" svuota il browser (la pagina aperta resta).
      - Si salvano solo giorni, orari, giustificativi, dovuti, spunte e
        riferimenti IRIS: nessun dato personale.
@@ -297,6 +298,28 @@
        passa il filtro, l'utente controlla l'anteprima.
      - Pulsante "Crea esempio dagli appunti" o Ctrl+V nel riquadro
        tratteggiato; "Copia per Claude" sostituisce gli appunti.
+
+ R27 Versioni e conversione dei salvataggi
+     - APP_VERSION (es. "1.1.0") = versione dell'applicazione: è mostrata
+       accanto al titolo "Orario chiaro", nel titolo della scheda del
+       browser ("Orario chiaro 1.1.0") e in fondo alla pagina, e deve
+       coincidere con il file VERSION (prova automatica). DATA_FORMAT = formato dei dati salvati.
+     - Il salvataggio (file e browser) contiene app, appVersion, version (=
+       formato), savedAt, currentKey, nextId, days. I salvataggi della 1.0.0
+       non hanno appVersion: sono indicati come "1.0.0 o precedente".
+     - Caricamento (migrateSave): formato uguale -> caricato; formato più
+       vecchio -> convertito con i convertitori DATA_MIGRATIONS in sequenza
+       (n -> n+1) e messaggio "dati convertiti dal formato X al formato Y
+       (salvati con la versione …)"; formato più nuovo -> rifiutato con
+       "creato con la versione …: aggiorna la pagina". normalizeDays
+       completa i campi mancanti.
+     - Salvataggio automatico convertito: prima di riscriverlo nel nuovo
+       formato si conserva l'originale nella chiave
+       "<chiave>-riserva-formato-<n>". Se non è caricabile, il salvataggio
+       automatico viene sospeso per non sovrascrivere i dati.
+     - Regola di sviluppo: se cambia la struttura dei dati, aumentare
+       DATA_FORMAT, aggiungere DATA_MIGRATIONS[formato precedente] e un
+       salvataggio di esempio in tests/fixtures/salvataggi/ con una prova.
 
  R26 Quadratura cartellino
      - Pulsante nella riga ridotta del riquadro di importazione:
@@ -414,6 +437,7 @@
  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
  4. STRUTTURA DEL CODICE
  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ Versioni: APP_VERSION, DATA_FORMAT, DATA_MIGRATIONS (R27).
  Costanti (minuti): DEFAULT_DUE 432 (07:12), MIN_DAY 360 (06:00),
  LUNCH_START 720, LUNCH_END 899, LUNCH_LEN 30, MANDATORY_WINDOW_START 540,
  MANDATORY_WINDOW_END 720. JUST_TYPES: tipi di giustificativo (R16).
@@ -450,7 +474,8 @@
    applyImport, importFromText, importReadClipboard, restoreImport,
    setImportState, importError, irisDataSummary, refreshImportBox,
    listener "paste" su document.
- - Salvataggio: serializeState, loadState, autosaveEnabled, saveIfEnabled,
+ - Salvataggio: serializeState, migrateSave, normalizeDays, loadState,
+   versionNote, saveErrorText, SaveFormatError, autosaveEnabled, saveIfEnabled,
    toggleAutosave, exportFile, importFile, clearSaved.
  - Input: normalizeTimeInput, setupTimeInput, onDueInput, onDueBlur, resetDue.
  - Timbrature: addStamp, removeStamp, openEdit, confirmEdit, closeEdit,
@@ -626,6 +651,11 @@
                aperti del mese, finestra con trasferte, giustificativi,
                timbrature e ancora scoperti, spunta "inviata" con data e
                "Copia elenchi".
+ - 2026-12-16  M7 (versione 1.1.0): il salvataggio registra la versione
+               dell'applicazione; caricamento con conversione dei formati,
+               copia di riserva e rifiuto dei file più recenti; versione
+               mostrata accanto al titolo, nella scheda del browser e in
+               fondo alla pagina (R27).
 ================================================================================
 -->
 <html lang="it">
@@ -896,6 +926,10 @@
     .arrow-glyph { transform: rotate(90deg); }
   }
 
+  .app-footer { text-align: center; font-size: .8rem; color: #8e969f; margin: 8px 0 4px; }
+  .title-version { font-size: .9rem; font-weight: 600; color: #5f6670; vertical-align: middle;
+    padding: 2px 8px; border: 1px solid #d8dce2; border-radius: 10px; background: #fff; }
+
   /* ===== Quadratura cartellino ===== */
   .quad-btn { font-weight: 600; border-color: #f08c00; color: #8a4b00; background: #fff8ee; }
   .quad-btn.ok { border-color: #2e7d32; color: #176b2f; background: #f1f8f2; }
@@ -1082,7 +1116,7 @@
 </head>
 <body>
 <div class="app">
-  <h1>Orario chiaro</h1>
+  <h1>Orario chiaro <span id="titleVersion" class="title-version"></span></h1>
 
   <!-- Giorno: calendario, navigazione e orario dovuto del giorno (R2, R13) -->
   <section id="daySection">
@@ -1341,6 +1375,8 @@
       <pre id="toolsPreview" class="iris-preview" hidden></pre>
     </details>
   </section>
+
+  <footer class="app-footer">Orario chiaro <span id="appVersion"></span></footer>
 </div>
 
 <dialog id="editDialog">
@@ -1474,6 +1510,15 @@ const LUNCH_LEN = 30;                     /* pausa pranzo minima */
 const MANDATORY_WINDOW_START = 9 * 60;    /* 09:00 */
 const MANDATORY_WINDOW_END = 12 * 60;     /* 12:00 */
 const DAY_END = 24 * 60;
+
+/*
+ * Versioni (R27): APP_VERSION = versione dell'applicazione (deve coincidere
+ * con il file VERSION); DATA_FORMAT = versione del formato dei dati salvati,
+ * da aumentare SOLO se cambia la struttura, aggiungendo un convertitore in
+ * DATA_MIGRATIONS. Il campo "version" del salvataggio è il formato.
+ */
+const APP_VERSION = "1.1.0";
+const DATA_FORMAT = 1;
 
 const STORAGE_KEY = "ravda-timbrature-dati-v1";
 const STORAGE_FLAG = "ravda-timbrature-salvataggio-automatico";
@@ -2864,17 +2909,88 @@ function restoreImport() {
 /* ================================================================== */
 
 function serializeState() {
-  return JSON.stringify({ app: "Orario chiaro", version: 1, savedAt: new Date().toISOString(),
-    currentKey, nextId, days });
+  return JSON.stringify({ app: "Orario chiaro", appVersion: APP_VERSION, version: DATA_FORMAT,
+    savedAt: new Date().toISOString(), currentKey, nextId, days });
 }
 
-function loadState(obj) {
-  if (!obj || obj.version !== 1 || typeof obj.days !== "object") throw new Error("formato");
-  days = obj.days;
+/*
+ * Convertitori di formato (R27): DATA_MIGRATIONS[n] porta un salvataggio
+ * dal formato n al formato n + 1 e restituisce l'oggetto convertito.
+ * Esempio per un futuro formato 2:
+ *   1: obj => { ...conversione...; obj.version = 2; return obj; }
+ */
+const DATA_MIGRATIONS = {};
+
+class SaveFormatError extends Error {
+  constructor(kind, detail) {
+    super(kind);
+    this.kind = kind;       /* "invalid" | "newer" | "migration" */
+    this.detail = detail || {};
+  }
+}
+
+/*
+ * Porta un salvataggio al formato attuale. Restituisce
+ * { obj, fromFormat, appVersion } oppure lancia SaveFormatError.
+ */
+function migrateSave(obj) {
+  if (!obj || typeof obj !== "object" || typeof obj.days !== "object" || !Number.isInteger(obj.version)) {
+    throw new SaveFormatError("invalid");
+  }
+  const fromFormat = obj.version;
+  const appVersion = typeof obj.appVersion === "string" ? obj.appVersion : null;
+  if (fromFormat > DATA_FORMAT) throw new SaveFormatError("newer", { appVersion, fromFormat });
+  let cur = obj;
+  while (cur.version < DATA_FORMAT) {
+    const step = DATA_MIGRATIONS[cur.version];
+    if (!step) throw new SaveFormatError("migration", { fromFormat: cur.version });
+    cur = step(cur);
+  }
+  return { obj: cur, fromFormat, appVersion };
+}
+
+/* Completa i campi mancanti delle giornate (salvataggi di versioni precedenti). */
+function normalizeDays(list) {
+  for (const [key, d] of Object.entries(list)) {
+    d.key = d.key || key;
+    d.stamps = Array.isArray(d.stamps) ? d.stamps : [];
+    d.justs = Array.isArray(d.justs) ? d.justs : [];
+    d.sent = d.sent && typeof d.sent === "object" ? d.sent : {};
+    if (typeof d.due !== "number") d.due = DEFAULT_DUE;
+    d.dueManual = !!d.dueManual;
+    d.recover = !!d.recover;
+    if (d.iris === undefined) d.iris = null;
+  }
+  return list;
+}
+
+/* Carica un salvataggio (già letto come oggetto). Restituisce le info di versione. */
+function loadState(raw) {
+  const { obj, fromFormat, appVersion } = migrateSave(raw);
+  days = normalizeDays(obj.days);
   nextId = Math.max(Number(obj.nextId) || 1,
     ...Object.values(days).flatMap(d => [...d.stamps, ...d.justs].map(x => x.id + 1)), 1);
   currentKey = obj.currentKey || todayKey();
-  for (const d of Object.values(days)) if (!d.sent) d.sent = {};
+  return { fromFormat, appVersion, converted: fromFormat < DATA_FORMAT };
+}
+
+/* Testo "salvati con la versione …" e conversione eseguita. */
+function versionNote(info) {
+  const ver = info.appVersion ? "la versione " + info.appVersion : "la versione 1.0.0 o precedente";
+  return info.converted
+    ? "dati convertiti dal formato " + info.fromFormat + " al formato " + DATA_FORMAT + " (salvati con " + ver + ")"
+    : "salvati con " + ver;
+}
+
+function saveErrorText(err) {
+  if (err instanceof SaveFormatError && err.kind === "newer") {
+    return "creato con " + (err.detail.appVersion ? "la versione " + err.detail.appVersion : "una versione più recente") +
+      " di Orario chiaro (questa è la " + APP_VERSION + "): aggiorna la pagina e riprova";
+  }
+  if (err instanceof SaveFormatError && err.kind === "migration") {
+    return "nel formato " + err.detail.fromFormat + ", che questa versione non sa convertire";
+  }
+  return "non è un salvataggio valido di Orario chiaro";
 }
 
 function autosaveEnabled() {
@@ -2927,17 +3043,19 @@ function importFile(file) {
   const reader = new FileReader();
   reader.onload = () => {
     try {
-      const obj = JSON.parse(reader.result);
+      let obj;
+      try { obj = JSON.parse(reader.result); } catch (_) { throw new SaveFormatError("invalid"); }
+      migrateSave(JSON.parse(JSON.stringify(obj)));   /* verifica prima di chiedere conferma */
       if (Object.values(days).some(dayHasContent) &&
           !confirm("Caricare il file? I dati attualmente nella pagina verranno sostituiti.")) return;
-      loadState(obj);
+      const info = loadState(obj);
       const c = parseKey(currentKey);
       calMonth = { y: c.y, m: c.m };
-      showStorageMessage("Dati caricati dal file.", "ok");
+      showStorageMessage("Dati caricati dal file: " + versionNote(info) + ".", "ok");
       changed();
       refreshImportBox();
-    } catch (_) {
-      showStorageMessage("Il file non è un salvataggio valido di questa pagina.", "error");
+    } catch (err) {
+      showStorageMessage("Il file " + saveErrorText(err) + ".", "error");
     }
   };
   reader.readAsText(file);
@@ -3788,14 +3906,25 @@ if (autosaveEnabled()) {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {
-      loadState(JSON.parse(saved));
-      showStorageMessage("Dati ripristinati dal salvataggio automatico.", "ok");
+      const info = loadState(JSON.parse(saved));
+      if (info.converted) {
+        /* copia di riserva dell'originale prima di riscriverlo nel nuovo formato */
+        try { localStorage.setItem(STORAGE_KEY + "-riserva-formato-" + info.fromFormat, saved); } catch (_) {}
+        try { localStorage.setItem(STORAGE_KEY, serializeState()); } catch (_) {}
+      }
+      showStorageMessage("Dati ripristinati dal salvataggio automatico: " + versionNote(info) + ".", "ok");
     }
-  } catch (_) {
-    showStorageMessage("Salvataggio automatico non leggibile: si riparte vuoti.", "error");
+  } catch (err) {
+    $("autosave").checked = false;
+    try { localStorage.removeItem(STORAGE_FLAG); } catch (_) {}
+    showStorageMessage("Salvataggio automatico non caricato: " + saveErrorText(err).replace(/^creato/, "è stato creato") +
+      ". I dati salvati restano nel browser; il salvataggio automatico è stato sospeso per non sovrascriverli.", "error");
   }
 }
 
+$("appVersion").textContent = APP_VERSION;
+$("titleVersion").textContent = APP_VERSION;
+document.title = "Orario chiaro " + APP_VERSION;
 recalculate();
 updateAddButton();
 refreshImportBox();
