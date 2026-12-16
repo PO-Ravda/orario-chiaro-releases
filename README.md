@@ -101,6 +101,15 @@ Orario chiaro è uno strumento personale e non ufficiale: non è collegato a
 IRIS né al suo produttore, e i suoi calcoli non sostituiscono il cartellino
 ufficiale.
 
+## Per chi mantiene il repository
+
+- `VERSION` contiene il numero della versione pubblicata. Quando cambia,
+  GitHub Actions crea la release `v<versione>` con `index.html` allegato e
+  le note prese dalla sezione corrispondente di `CHANGELOG.md`
+  (`.github/workflows/release.yml`).
+- A ogni aggiornamento di `main` la pagina viene ripubblicata su GitHub Pages
+  (`.github/workflows/pages.yml`).
+
 ## Licenza
 
 MIT, vedi [`LICENSE`](LICENSE).

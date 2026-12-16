@@ -1,0 +1,45 @@
+# Crea la release quando cambia il numero in VERSION.
+# Tag v<versione>, allegato index.html, note dalla sezione di CHANGELOG.md.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Leggi la versione
+        id: v
+        run: echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
+
+      - name: Estrai le note da CHANGELOG.md
+        run: |
+          awk -v v="${{ steps.v.outputs.version }}" '
+            $0 ~ "^## " v "( |$)" { on = 1; next }
+            on && /^## / { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then echo "Versione ${{ steps.v.outputs.version }}" > notes.md; fi
+
+      - name: Crea la release (se non esiste già)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${{ steps.v.outputs.version }}"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "La release $TAG esiste già: niente da fare."
+            exit 0
+          fi
+          gh release create "$TAG" index.html \
+            --target "$GITHUB_SHA" \
+            --title "Orario chiaro ${{ steps.v.outputs.version }}" \
+            --notes-file notes.md
