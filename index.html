@@ -156,7 +156,7 @@
        giustificativi a intervallo o presenza in corso (entrata aperta).
      - I giustificativi a DURATA non riducono le assenze 9-12.
      - TOREV (viaggio di trasferta) nella fascia giustifica l'assenza, che
-       non va recuperata, pur senza contare come lavoro.
+       non va recuperata; conta solo per compensare il debito (R23).
      - Comprende ritardo, uscite con rientro, uscita anticipata.
      - 00:00 senza dati o con giustificativo a giornata intera.
 
@@ -290,7 +290,7 @@
      RECPB  | toglie tempo (-)           | intervallo, durata
      TRASA  | conta come lavoro          | intervallo (unito alle timbrature)
             | (trasferta, servizio attivo)
-     TOREV  | non conta come lavoro né   | intervallo
+     TOREV  | compensa solo il debito    | intervallo
             | come copertura; giustifica |
             | le assenze 9-12 (viaggio)  |
      FERIE  | copre tempo (+), min 02:00 | intervallo, durata, giornata
@@ -506,7 +506,23 @@
 
  R23 Trasferte e timbrature per servizio
      - Una trasferta è composta da TRASA (servizio attivo, conta come
-       lavoro) e TOREV (viaggio, non conta come lavoro: R16, R7).
+       lavoro) e TOREV (viaggio: R16, R7).
+     - TOREV non genera lavoro né straordinario, ma compensa il debito:
+       la sua parte non già lavorata o coperta (meno la pausa) si aggiunge
+       al totale solo fino al dovuto giornaliero ("compensa il debito").
+     - Il lavoro vero (timbrature, TRASA) conta sempre per intero, anche
+       nei giorni con viaggio, straordinari compresi (indicazione
+       dell'ufficio personale).
+     - Verificato su IRIS: 12/05 06:15 -> 07:12 e 04/06 06:52 -> 07:12
+       (compensazione); 28/01 07:18 (straordinario con viaggio).
+     - Eccezioni note: 28/04 (pagina 07:14, IRIS 07:12) e 12/06 (pagina
+       08:11, IRIS 07:12): probabili totali rimasti fermi dopo la
+       riapertura del cartellino per correggere la trasferta (stesso
+       fenomeno del 13/01). Consiglio per IRIS: piuttosto che riaprire,
+       cancellare la trasferta e reinserirla.
+     - Non gestito: "Ore di viaggio" avanzate del riepilogo IRIS (sembra
+       che con il viaggio a cavallo del pranzo IRIS tolga un'ora); da
+       verificare alla prima trasferta utile.
      - Le timbrature per servizio (IRIS "-3") sono informative: nei calcoli
        contano come le altre. Senza TRASA il tempo fuori sede non è
        lavorato (il buco in fascia 9-12 resta un'assenza). Con il TRASA,
@@ -794,6 +810,9 @@
  I5  ma 04/08 E0848 U1448 -> 06:00 (continuato, dovuto IRIS 07:12)
  I6  GG:LA / GG:FERIE / GG:RCOMS -> 07:12 (= dovuto IRIS)
  I7  gi 10/12 con "TIMBRATURE NON IN SEQUENZA" -> "IRIS: non conteggiato"
+ I9  TOREV: 12/05 e 04/06 compensano il debito -> 07:12 come IRIS; 28/01
+     07:18 come IRIS; 28/04 07:14 e 12/06 08:11 (IRIS 07:12: eccezioni
+     note dopo una riapertura, R23).
  I8  me 11/02 E0906 U1050-3 E1127-3 U1135-3 E1139-3 U1140 E1218 U1219-3
      E1238 U1306 E1430 U1753 0900-0906:PB 1050-1140:TRASA 1140-1218:PB
      1218-1238:TRASA -> 07:29 come IRIS (PB per intero, avviso R17)
@@ -916,6 +935,9 @@
  - 2026-12-18  M20: i giustificativi non vengono più tagliati quando
                generano straordinario fuori dalla fascia 9-12: contano per
                intero (come IRIS) e compare un avviso (R17).
+ - 2026-12-18  M21 (versione 2.2.0): TOREV compensa il debito fino al
+               dovuto giornaliero senza generare straordinario; il lavoro
+               vero conta sempre per intero (R23).
 ================================================================================
 -->
 <html lang="it">
@@ -1849,7 +1871,7 @@ const DAY_END = 24 * 60;
  * da aumentare SOLO se cambia la struttura, aggiungendo un convertitore in
  * DATA_MIGRATIONS. Il campo "version" del salvataggio è il formato.
  */
-const APP_VERSION = "2.1.0";
+const APP_VERSION = "2.2.0";
 const DATA_FORMAT = 2;
 /* Dalla 2.0.0 si riparte da zero: i formati precedenti non sono convertiti (R27). */
 const MIN_DATA_FORMAT = 2;
@@ -2361,9 +2383,27 @@ function analyzeDay(day) {
   for (const j of subJusts) {
     effects.set(j.id, { minutes: -(j.kind === "interval" ? j.end - j.start : (j.minutes || 0)), excess: 0 });
   }
-  for (const j of travelJusts) effects.set(j.id, { minutes: 0, excess: 0, note: "viaggio" });
-
   let total = Math.max(0, base + allocated);
+
+  /*
+   * Viaggio di trasferta (R16, R23): TOREV non genera lavoro né
+   * straordinario ma compensa il debito fino al dovuto giornaliero (solo
+   * la parte non già lavorata o coperta, meno la pausa). Il lavoro vero
+   * (timbrature, TRASA) conta sempre per intero, straordinari compresi.
+   */
+  if (travelJusts.length) {
+    let occupied = unionIv([...workIv, ...coverOnly]);
+    let room = Math.max(0, due - total);
+    for (const j of [...travelJusts].sort((x, y) => x.start - y.start)) {
+      const part = subtractIv([[j.start, j.end]], occupied);
+      const net = Math.max(0, lengthIv(part) - lunchOverlap(part));
+      const use = Math.min(net, room);
+      room -= use;
+      total += use;
+      occupied = unionIv([...occupied, ...part]);
+      effects.set(j.id, { minutes: use, excess: 0, note: use ? "compensa il debito" : "viaggio" });
+    }
+  }
 
   /*
    * Giornata intera (R28): totale = dovuto giornaliero; timbrature e altri

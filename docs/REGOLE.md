@@ -1,6 +1,6 @@
 # Orario chiaro: regole di calcolo
 
-Estratto della documentazione tecnica contenuta in testa a `index.html` (versione 2.1.0).
+Estratto della documentazione tecnica contenuta in testa a `index.html` (versione 2.2.0).
 Il testo è scritto per essere letto anche da un assistente AI: allegando `index.html` a una richiesta di modifica si fornisce tutto il contesto.
 
 ## 1. Scopo
@@ -132,7 +132,7 @@ R7  Assenze fascia 9-12
       giustificativi a intervallo o presenza in corso (entrata aperta).
     - I giustificativi a DURATA non riducono le assenze 9-12.
     - TOREV (viaggio di trasferta) nella fascia giustifica l'assenza, che
-      non va recuperata, pur senza contare come lavoro.
+      non va recuperata; conta solo per compensare il debito (R23).
     - Comprende ritardo, uscite con rientro, uscita anticipata.
     - 00:00 senza dati o con giustificativo a giornata intera.
 
@@ -266,7 +266,7 @@ R16 Giustificativi
     RECPB  | toglie tempo (-)           | intervallo, durata
     TRASA  | conta come lavoro          | intervallo (unito alle timbrature)
            | (trasferta, servizio attivo)
-    TOREV  | non conta come lavoro né   | intervallo
+    TOREV  | compensa solo il debito    | intervallo
            | come copertura; giustifica |
            | le assenze 9-12 (viaggio)  |
     FERIE  | copre tempo (+), min 02:00 | intervallo, durata, giornata
@@ -482,7 +482,23 @@ R24 Stati delle voci e riconciliazione con IRIS
 
 R23 Trasferte e timbrature per servizio
     - Una trasferta è composta da TRASA (servizio attivo, conta come
-      lavoro) e TOREV (viaggio, non conta come lavoro: R16, R7).
+      lavoro) e TOREV (viaggio: R16, R7).
+    - TOREV non genera lavoro né straordinario, ma compensa il debito:
+      la sua parte non già lavorata o coperta (meno la pausa) si aggiunge
+      al totale solo fino al dovuto giornaliero ("compensa il debito").
+    - Il lavoro vero (timbrature, TRASA) conta sempre per intero, anche
+      nei giorni con viaggio, straordinari compresi (indicazione
+      dell'ufficio personale).
+    - Verificato su IRIS: 12/05 06:15 -> 07:12 e 04/06 06:52 -> 07:12
+      (compensazione); 28/01 07:18 (straordinario con viaggio).
+    - Eccezioni note: 28/04 (pagina 07:14, IRIS 07:12) e 12/06 (pagina
+      08:11, IRIS 07:12): probabili totali rimasti fermi dopo la
+      riapertura del cartellino per correggere la trasferta (stesso
+      fenomeno del 13/01). Consiglio per IRIS: piuttosto che riaprire,
+      cancellare la trasferta e reinserirla.
+    - Non gestito: "Ore di viaggio" avanzate del riepilogo IRIS (sembra
+      che con il viaggio a cavallo del pranzo IRIS tolga un'ora); da
+      verificare alla prima trasferta utile.
     - Le timbrature per servizio (IRIS "-3") sono informative: nei calcoli
       contano come le altre. Senza TRASA il tempo fuori sede non è
       lavorato (il buco in fascia 9-12 resta un'assenza). Con il TRASA,

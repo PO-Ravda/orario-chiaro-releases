@@ -13,7 +13,7 @@ l'elenco dei movimenti da richiedere per mettere in quadratura il cartellino.
 È un **unico file HTML** (`index.html`), senza installazione e senza
 connessione a server: si apre con qualsiasi browser, anche dal disco.
 
-**Versione attuale: 2.1.0**. Novità e storico in [`CHANGELOG.md`](CHANGELOG.md).
+**Versione attuale: 2.2.0**. Novità e storico in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Come iniziare
 
@@ -57,7 +57,8 @@ nulla.
 - **"Straordinari da svolgere"**: indica quanto vuoi fermarti in più e
   l'uscita prevista si sposta di conseguenza (non viene salvato).
 - Inserisci o correggi **timbrature** e **giustificativi** (PB, RECPB,
-  TRASA e TOREV per le trasferte, FERIE, LA, RCOMS, MVISM, MD100). I
+  TRASA e TOREV per le trasferte, FERIE, LA, RCOMS, MVISM, MD100; il
+  viaggio TOREV copre solo il tempo che manca al dovuto del giorno). I
   giustificativi contano sempre per intero; se fuori dalla fascia 9-12
   generano straordinario, un avviso ricorda che l'ufficio personale
   potrebbe contestarlo. Nelle giornate

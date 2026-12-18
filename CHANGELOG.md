@@ -1,5 +1,17 @@
 # Novità di Orario chiaro
 
+## 2.2.0 (18/12/2026)
+
+### Trasferte: il viaggio compensa il debito
+- Il viaggio di trasferta (**TOREV**) non è lavoro e non genera
+  straordinario, ma **copre il tempo che manca per raggiungere il dovuto
+  del giorno**. In tabella la voce mostra "compensa il debito".
+- Il lavoro vero (timbrature e TRASA) conta sempre per intero, anche nei
+  giorni con viaggio.
+- Consiglio pratico: in IRIS, se una trasferta resa definitiva va
+  corretta, meglio cancellarla e reinserirla che riaprire il cartellino;
+  dopo una riapertura i totali possono restare quelli vecchi.
+
 ## 2.1.0 (18/12/2026)
 
 ### Importazione dal file PDF, anche dal telefono
