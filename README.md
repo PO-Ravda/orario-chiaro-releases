@@ -13,7 +13,7 @@ l'elenco dei movimenti da richiedere per mettere in quadratura il cartellino.
 È un **unico file HTML** (`index.html`), senza installazione e senza
 connessione a server: si apre con qualsiasi browser, anche dal disco.
 
-**Versione attuale: 2.0.1**. Novità e storico in [`CHANGELOG.md`](CHANGELOG.md).
+**Versione attuale: 2.1.0**. Novità e storico in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Come iniziare
 
@@ -29,15 +29,15 @@ In entrambi i casi i dati restano solo nel tuo browser.
 
 ### Importare da IRIS
 
-Il riquadro "Importa da IRIS" guida in quattro passaggi:
+Scarica da IRIS il PDF di **Stampa cartellino** (anche più mesi) e, nel
+riquadro "Importa da IRIS", premi **Scegli il PDF**: si possono scegliere
+più file insieme e, sul computer, anche trascinarli nel riquadro. Funziona
+anche dal telefono. Il PDF viene letto solo nel browser e scartato subito.
 
-1. in IRIS apri **Stampa cartellino** e apri il PDF (anche più mesi);
-2. nel PDF premi **Ctrl+A** (seleziona tutto), poi lascia i tasti;
-3. premi **Ctrl+C** (copia);
-4. torna nella pagina e premi **Importa**.
-
-La prima volta il browser chiede il permesso di leggere gli appunti; in
-Firefox compare un piccolo pulsante "Incolla" da cliccare. Si possono
+Sul computer resta possibile anche la copia: apri il PDF, premi **Ctrl+A**
+e poi **Ctrl+C**, torna nella pagina e premi **Importa** (la prima volta il
+browser chiede il permesso di leggere gli appunti; in Firefox compare un
+piccolo pulsante "Incolla" da cliccare). Si possono
 importare più mesi, anche in momenti diversi: ogni importazione aggiorna solo
 i giorni che contiene. Dopo un'importazione il riquadro si riduce a una riga:
 **"Nuova importazione"** lo riapre, **"Annulla"** lo richiude senza cambiare
@@ -57,7 +57,10 @@ nulla.
 - **"Straordinari da svolgere"**: indica quanto vuoi fermarti in più e
   l'uscita prevista si sposta di conseguenza (non viene salvato).
 - Inserisci o correggi **timbrature** e **giustificativi** (PB, RECPB,
-  TRASA e TOREV per le trasferte, FERIE, LA, RCOMS, MVISM, MD100). Nelle giornate
+  TRASA e TOREV per le trasferte, FERIE, LA, RCOMS, MVISM, MD100). I
+  giustificativi contano sempre per intero; se fuori dalla fascia 9-12
+  generano straordinario, un avviso ricorda che l'ufficio personale
+  potrebbe contestarlo. Nelle giornate
   intere (lavoro agile, ferie…) la pagina controlla quali altri istituti
   sono ammessi. Ogni voce mostra il suo stato: **IRIS**,
   **da inserire** in IRIS o **in attesa** di autorizzazione.
@@ -110,8 +113,8 @@ del personale prima di farci affidamento.
 ## Riservatezza
 
 - La pagina lavora solo nel browser: non invia dati a nessun server.
-- Il testo copiato da IRIS contiene nome e matricola: viene letto e scartato
-  subito, non è mai mostrato né salvato.
+- Il PDF e il testo copiato da IRIS contengono nome e matricola: vengono
+  letti e scartati subito, non sono mai mostrati né salvati.
 - Il salvataggio contiene solo date, orari, codici e totali.
 
 ## Avvertenze

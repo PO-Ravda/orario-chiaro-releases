@@ -138,7 +138,7 @@
        decurtati in giallo con "(-HH:MM pausa)"; entrata aperta dentro la
        pausa già gialla con la decurtazione prevista.
      - Giustificativi: etichetta colorata con il codice, orario o durata,
-       effetto sul totale (+/-), "(eccedente HH:MM)" se ridotto da R17.
+       effetto sul totale (+/-), "(genera straordinario HH:MM)" (R17).
 
  R6  Totale ore di lavoro (come "H lav." di IRIS)
      - Lavoro netto: unione di coppie di timbrature e TRASA (senza doppioni)
@@ -306,18 +306,23 @@
        timbrature; un giustificativo IRIS modificato diventa manuale.
      - Casi particolari di TRASA (pause interne non timbrate): non gestiti.
 
- R17 Regola anti-straordinario sui giustificativi
-     - La parte di un giustificativo a intervallo DENTRO 09:00-12:00 conta
-       sempre per intero (anche se genera straordinari).
-     - La parte FUORI dalla fascia e le durate contano solo fino a portare
-       il totale al dovuto giornaliero (07:12 se non diverso; 0 il sabato e
-       la domenica): l'eccedenza non conta ed è segnalata.
-     - Esempio: lavoro 09-11 e 14-19, MVISM 11-13 -> MVISM conta 11-12,
-       12-13 eccedente; totale 08:00, straordinari 00:48.
+ R17 Straordinario generato dai giustificativi (mai tagliati)
+     - I giustificativi contano SEMPRE per intero, come in IRIS: gli
+       istituti di assenza non vengono mai ridotti dalla pagina.
+     - La parte FUORI dalla fascia 9-12 e le durate che portano il totale
+       oltre il dovuto giornaliero (0 il sabato e la domenica) generano
+       straordinario: avviso "L'ufficio personale potrebbe contestarlo:
+       valuta di eliminare quella parte del giustificativo" e, in tabella,
+       "(genera straordinario HH:MM)". La parte dentro 9-12 non è segnalata.
+     - Esempio: lavoro 09-11 e 14-19, MVISM 11-13 -> MVISM conta 2:00,
+       totale 09:00, straordinari 01:48, di cui 01:00 (12-13) segnalata.
+     - Prima della 2.1.0 la parte che generava straordinario veniva
+       tagliata; IRIS invece la conta (es. 11/02/2026: 07:29).
 
  R18 Avvisi (sotto il riepilogo; puntino rosso nel calendario)
      - Timbrature sbilanciate.
-     - Codice non gestito; FERIE sotto le 02:00; giustificativo eccedente.
+     - Codice non gestito; FERIE sotto le 02:00; giustificativo che genera
+       straordinario fuori dalla fascia 9-12 (R17).
      - Dovuto giornaliero positivo ma inferiore a 06:00 (da IRIS o
        dall'orario settimanale).
      - Giornate intere (R28): timbrature non conteggiate, istituti non
@@ -521,8 +526,27 @@
      - Sui dati reali (07/07, 21/07, 06/08, 26/08, 01/12) nessun avviso;
        il 10/12 (U 15:36 per servizio senza TRASA) è segnalato.
 
+ R30 Importazione dal file PDF (via principale, anche su telefono)
+     - In cima al riquadro "Importa da IRIS": "Scegli il PDF" (anche più
+       file insieme) e, sul computer, trascinamento del file nel riquadro.
+       Il file è letto solo nel browser e scartato (nessun invio, nessun
+       salvataggio); funziona anche aprendo la pagina dal disco.
+     - Lettura senza librerie (pdfToText): flussi di pagina non compressi
+       o FlateDecode (DecompressionStream del browser); blocchi BT/ET con
+       "x y Td" e "(testo) Tj"; pezzi raggruppati per riga (y) e ordinati
+       per x, con uno spazio dove c'è un vuoto (Courier, 0,6 em); le righe
+       di continuazione di un giorno (altre timbrature o giustificativi)
+       sono unite alla riga del giorno. Il testo passa poi da
+       parseIrisPdfText come la copia (R15) e da importParsed (R24, R25).
+     - File non leggibili o senza cartellino: errore "non sembra il PDF di
+       Stampa cartellino ... usa la copia (Ctrl+A, Ctrl+C) qui sotto".
+     - Su telefoni e tablet (pointer: coarse e hover: none) restano solo
+       "Scegli il PDF" e la nota di riservatezza: niente passaggi di copia
+       né trascinamento.
+
  R22 Riquadro "Importa da IRIS" (percorso guidato, macchina a stati)
-     - Quattro riquadri collegati da frecce con la condizione di passaggio:
+     - In cima la scelta del file PDF (R30), poi "oppure copia il testo dal
+       PDF aperto" e i quattro riquadri collegati da frecce con la condizione di passaggio:
        1 In IRIS ("Stampa cartellino", "apri il PDF") -> "PDF aperto" ->
        2 Seleziona tutto (Ctrl + A, nel PDF) -> "lascia i tasti" ->
        3 Copia (Ctrl + C) -> "torna qui" -> 4 Importa (pulsante).
@@ -607,6 +631,8 @@
    JUST_TYPES[..].dominant (MD100).
  - Giustificativi: openJust, refreshJustKinds, confirmJust, closeJust,
    removeJust, justTimeText.
+ - PDF (R30): inflateBytes, pdfLiteral, pdfContentLines, pdfToText,
+   importFromPdfFiles, importParsed; ID pdfDrop, pdfChoose, pdfFile.
  - Saldo del mese (R29): isErrorDay, monthBalance, renderMonthBalance;
    ID calBalance, calBalanceValue, calBalanceIris, calBalanceNotes.
  - Vista: render, originCell, actionsCell, renderCalendar, moveCalendar,
@@ -646,10 +672,14 @@
  - Richieste IRIS non ancora approvate non compaiono nel PDF: vanno
    inserite a mano come giustificativi.
  - L'uscita prevista di IRIS (cartellino web) può differire: da indagare.
- - Ordine RECPB / regola R17: la soglia (dovuto giornaliero) della parte
-   eccedente si calcola dopo aver sottratto i RECPB.
+ - Ordine RECPB / regola R17: la soglia (dovuto giornaliero) oltre cui un
+   giustificativo genera straordinario si calcola dopo aver sottratto i
+   RECPB.
  - Un festivo infrasettimanale non ancora importato ha il dovuto
    dell'orario settimanale finché non si importa il mese da IRIS.
+ - PDF (R30): letti i PDF di testo di Stampa cartellino (Rave Reports);
+   PDF scansionati o con caratteri incorporati non standard non sono
+   gestiti (resta la copia).
  - Saldo del mese (R29): un mese mai importato né compilato risulta in
    debito pieno per tutti i giorni lavorativi passati.
  - Dopo l'inserimento il focus va sul pulsante "Inserisci" (disabilitato).
@@ -713,7 +743,7 @@
  D2  E08:00 + straordinari da svolgere 01:00 => prevista 16:42, ore
      mancanti 08:12, saldo -07:12, minima 14:00; non salvato
  D3  sabato E09:00 U13:00 => dovuto 0, saldo +04:00, straordinari 04:00
- D4  sabato PB 14:00-15:00 => totale 00:00 (R17, dovuto 0)
+ D4  sabato PB 14:00-15:00 => totale 01:00, avviso straordinario (R17)
  D5  orario settimanale dal 07/12/2026 08:00 x4 e 04:48 venerdì: gi 10/12
      08:00, ve 11/12 04:48 con errore, gi 03/12 07:12, sa 12/12 00:00
  D6  importazione dei 3 mesi e orario 08:00 dal 03/08/2026 -> riquadro di
@@ -738,9 +768,17 @@
  D8  dovuto 06:00 (orario settimanale) + FERIE giornata intera -> totale
      06:00, saldo 00:00; stesso con LA e con MD100.
 
+ Importazione dal PDF (tests/fixtures/cartellino-lug-set.pdf, anonimizzato):
+ P1  92 giorni (luglio-settembre); luglio identico alla copia con Firefox;
+     totali dei mesi letti (luglio dovute 165:36, rese 173:55).
+ P2  65 giorni con dati: totale della pagina = H lav. IRIS per tutti.
+ P3  stesso PDF con flussi compressi + originale insieme -> 92 giorni.
+ P4  file che non è un PDF -> errore con rimando alla copia.
+
  Giustificativi (manuali):
  G1  E09:00 U11:00 E14:00 U19:00 + MVISM 11:00-13:00
-     => 08:00 | 00:00 | 00:00 | 00:48 ; MVISM "+01:00 (eccedente 01:00)"
+     => 09:00 | 00:00 | 00:00 | 01:48 ; MVISM "+02:00 (genera straordinario
+     01:00)" e avviso per l'ufficio personale
  G2  E08:00 U14:30 + RECPB durata 00:15 (lavoro 06:30)
      => 06:15 | Ore mancanti 00:57
 
@@ -756,6 +794,9 @@
  I5  ma 04/08 E0848 U1448 -> 06:00 (continuato, dovuto IRIS 07:12)
  I6  GG:LA / GG:FERIE / GG:RCOMS -> 07:12 (= dovuto IRIS)
  I7  gi 10/12 con "TIMBRATURE NON IN SEQUENZA" -> "IRIS: non conteggiato"
+ I8  me 11/02 E0906 U1050-3 E1127-3 U1135-3 E1139-3 U1140 E1218 U1219-3
+     E1238 U1306 E1430 U1753 0900-0906:PB 1050-1140:TRASA 1140-1218:PB
+     1218-1238:TRASA -> 07:29 come IRIS (PB per intero, avviso R17)
 
  Salvataggio:
  S1  "Salva su file" il 10/12/2026 alle 17:45:00
@@ -868,6 +909,13 @@
  - 2026-12-16  M18 (versione 2.0.1): nel saldo del mese un giorno IRIS
                "non in sequenza" già corretto nella pagina non è più
                escluso: conta la versione locale (R29).
+ - 2026-12-18  M19 (versione 2.1.0): importazione dal file PDF ("Scegli il
+               PDF", più file, trascinamento), letto nel browser senza
+               librerie (R30); su telefono resta solo questa via. La copia
+               con Ctrl+A e Ctrl+C rimane come alternativa sul computer.
+ - 2026-12-18  M20: i giustificativi non vengono più tagliati quando
+               generano straordinario fuori dalla fascia 9-12: contano per
+               intero (come IRIS) e compare un avviso (R17).
 ================================================================================
 -->
 <html lang="it">
@@ -1114,6 +1162,17 @@
   .mini-chip {
     font-size: .8rem; padding: 3px 9px; border-radius: 5px;
     border: 1px solid #aeb5bf; background: #fafbfc;
+  }
+  .pdf-pick {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    border: 2px dashed #b9c6d8; border-radius: 10px; padding: 12px 14px; background: #f7faff;
+  }
+  .pdf-pick.dragover { border-color: #1e4f9c; background: #e3eefc; }
+  .pdf-pick-text { font-size: .88rem; color: #3d4450; }
+  .import-or { text-align: center; font-size: .8rem; color: #5f6670; margin: 10px 0 8px; }
+  /* Telefoni e tablet (puntatore a dito): niente trascinamento né copia dal PDF (R30). */
+  @media (pointer: coarse) and (hover: none) {
+    .pdf-drop-hint, .import-or, #importExpanded .steps, .clip-note { display: none; }
   }
   .import-notes {
     display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
@@ -1441,6 +1500,12 @@
     </div>
 
     <div id="importExpanded">
+      <div id="pdfDrop" class="pdf-pick">
+        <button id="pdfChoose" class="primary" type="button">Scegli il PDF</button>
+        <input id="pdfFile" type="file" accept="application/pdf,.pdf" multiple hidden>
+        <span class="pdf-pick-text">del cartellino scaricato da IRIS ("Stampa cartellino"), anche più file insieme<span class="pdf-drop-hint"> · oppure trascinalo qui</span></span>
+      </div>
+      <div class="import-or">oppure copia il testo dal PDF aperto</div>
       <div class="steps">
         <div class="step" id="step1">
           <span class="step-num">1</span>
@@ -1469,7 +1534,7 @@
         <div class="step current" id="step4">
           <span class="step-num">4</span>
           <span class="step-title">Importa</span>
-          <button id="importRead" class="primary" type="button">Importa</button>
+          <button id="importRead" type="button">Importa</button>
           <span class="step-cap">premi il pulsante</span>
           <span class="step-err" id="stepErr4"></span>
         </div>
@@ -1480,8 +1545,8 @@
         <button id="importCancel" type="button">Annulla</button>
       </div>
       <div class="import-notes">
-        <span>🔒 Il testo copiato viene letto e scartato subito: restano solo date, timbrature, giustificativi e totali.</span>
-        <span>ℹ La prima volta il browser chiede il permesso di leggere gli appunti; in Firefox compare un piccolo pulsante "Incolla": cliccalo.</span>
+        <span>🔒 Il PDF e il testo copiato sono letti solo in questa pagina e scartati subito: restano solo date, timbrature, giustificativi e totali.</span>
+        <span class="clip-note">ℹ La prima volta il browser chiede il permesso di leggere gli appunti; in Firefox compare un piccolo pulsante "Incolla": cliccalo.</span>
       </div>
     </div>
   </section>
@@ -1784,7 +1849,7 @@ const DAY_END = 24 * 60;
  * da aumentare SOLO se cambia la struttura, aggiungendo un convertitore in
  * DATA_MIGRATIONS. Il campo "version" del salvataggio è il formato.
  */
-const APP_VERSION = "2.0.1";
+const APP_VERSION = "2.1.0";
 const DATA_FORMAT = 2;
 /* Dalla 2.0.0 si riparte da zero: i formati precedenti non sono convertiti (R27). */
 const MIN_DATA_FORMAT = 2;
@@ -2271,8 +2336,10 @@ function analyzeDay(day) {
     s + (j.kind === "interval" ? j.end - j.start : (j.minutes || 0)), 0);
 
   /*
-   * Regola anti-straordinario (R17): la parte fuori 9-12 dei giustificativi
-   * e le durate contano solo fino a raggiungere il dovuto giornaliero.
+   * Straordinario da giustificativi (R17): i giustificativi contano SEMPRE
+   * per intero (mai tagliati). La parte fuori 9-12 e le durate che portano
+   * il totale oltre il dovuto giornaliero sono segnate in "excess" per
+   * l'avviso: l'ufficio personale potrebbe contestarle.
    */
   const base = workedNet + insideTotal + ggTotal - subTotal;
   let room = Math.max(0, due - base);
@@ -2280,15 +2347,15 @@ function analyzeDay(day) {
   for (const o of outsideList) {
     const use = Math.min(o.outside, room);
     room -= use;
-    allocated += use;
-    effects.set(o.j.id, { minutes: o.inside + use, excess: o.outside - use });
+    allocated += o.outside;
+    effects.set(o.j.id, { minutes: o.inside + o.outside, excess: o.outside - use });
   }
   for (const j of coverDurJusts) {
     const mins = j.minutes || 0;
     const use = Math.min(mins, room);
     room -= use;
-    allocated += use;
-    effects.set(j.id, { minutes: use, excess: mins - use });
+    allocated += mins;
+    effects.set(j.id, { minutes: mins, excess: mins - use });
   }
   for (const j of ggJusts) effects.set(j.id, { minutes: due, excess: 0 });
   for (const j of subJusts) {
@@ -2479,8 +2546,9 @@ function dayWarnings(a) {
       }
     }
     if (eff && eff.excess > 0) {
-      list.push({ level: "warn", text: j.code + " eccedente di " + formatMinutes(eff.excess) +
-        ": fuori dalla fascia 9-12 non può generare straordinari, va ridotto." });
+      list.push({ level: "warn", text: j.code + ": " + formatMinutes(eff.excess) +
+        " fuori dalla fascia 9-12 generano straordinario. L'ufficio personale potrebbe contestarlo: " +
+        "valuta di eliminare quella parte del giustificativo." });
     }
   }
 
@@ -2871,6 +2939,125 @@ function refreshImportBox() {
   else setImportState("ready");
 }
 
+/* ------------------------------------------------------------------ */
+/*  Lettura diretta del PDF (R30), senza librerie                       */
+/* ------------------------------------------------------------------ */
+
+/* Decomprime un flusso FlateDecode con lo strumento nativo del browser. */
+async function inflateBytes(bytes) {
+  const ds = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"));
+  return new Uint8Array(await new Response(ds).arrayBuffer());
+}
+
+/* Converte una stringa PDF letterale (contenuto tra parentesi). */
+function pdfLiteral(raw) {
+  return raw.replace(/\\([nrtbf()\\]|[0-7]{1,3}|\r?\n)/g, (_, e) => {
+    if (/^[0-7]+$/.test(e)) return String.fromCharCode(parseInt(e, 8));
+    if (e === "\n" || e === "\r\n") return "";
+    return ({ n: "\n", r: "\r", t: "\t", b: "\b", f: "\f" })[e] || e;
+  });
+}
+
+/*
+ * Testo di un contenuto di pagina: blocchi BT ... ET con "x y Td" e
+ * "(testo) Tj" (formato di Stampa cartellino, Rave Reports). I pezzi
+ * vengono raggruppati per riga (y) e ordinati per x; tra due pezzi separati
+ * da un vuoto si mette uno spazio (Courier: 0,6 em per carattere).
+ */
+function pdfContentLines(body) {
+  const frags = [];
+  const btRe = /(?:^|\s)BT\s([\s\S]*?)\sET(?=\s|$)/g;
+  let b;
+  while ((b = btRe.exec(body))) {
+    const blk = b[1];
+    const td = blk.match(/(-?[\d.]+)\s+(-?[\d.]+)\s+T[dD]/);
+    if (!td) continue;
+    const tf = blk.match(/\/[\w.]+\s+([\d.]+)\s+Tf/);
+    let txt = "";
+    const strRe = /\(((?:\\[\s\S]|[^\\)])*)\)\s*Tj/g;
+    let m;
+    while ((m = strRe.exec(blk))) txt += pdfLiteral(m[1]);
+    if (txt) frags.push({ x: +td[1], y: +td[2], txt, size: tf ? +tf[1] : 9 });
+  }
+  const rows = [];
+  for (const f of frags) {
+    let row = rows.find(r => Math.abs(r.y - f.y) < 1.5);
+    if (!row) rows.push(row = { y: f.y, frags: [] });
+    row.frags.push(f);
+  }
+  rows.sort((a, c) => c.y - a.y);
+  const lines = rows.map(r => {
+    r.frags.sort((a, c) => a.x - c.x);
+    let line = "", end = -Infinity;
+    for (const f of r.frags) {
+      if (line && f.x > end + 1 && !line.endsWith(" ") && !f.txt.startsWith(" ")) line += " ";
+      line += f.txt;
+      end = f.x + f.txt.length * 0.6 * f.size;
+    }
+    return line.trim();
+  }).filter(Boolean);
+  /* Righe di continuazione (altre timbrature o giustificativi del giorno). */
+  const merged = [];
+  for (const l of lines) {
+    if (merged.length && /^(?:[EUeu]\d{4}|\d{4}(?:-\d{4})?:[A-Z]|GG:)/.test(l) &&
+        /^(lu|ma|me|gi|ve|sa|do)[ *]\d{2}/.test(merged[merged.length - 1])) {
+      merged[merged.length - 1] += " " + l;
+    } else merged.push(l);
+  }
+  return merged;
+}
+
+/* Testo di un file PDF (bytes): un blocco di righe per ogni flusso di pagina. */
+async function pdfToText(bytes) {
+  const src = new TextDecoder("windows-1252").decode(bytes);
+  if (!src.startsWith("%PDF")) throw new Error("not-pdf");
+  const out = [];
+  const re = /stream\r?\n/g;
+  let m;
+  while ((m = re.exec(src))) {
+    const start = m.index + m[0].length;
+    const end = src.indexOf("endstream", start);
+    if (end < 0) break;
+    const dict = src.slice(Math.max(0, src.lastIndexOf("<<", m.index)), m.index);
+    let body;
+    if (/\/FlateDecode/.test(dict)) {
+      try {
+        body = new TextDecoder("windows-1252").decode(await inflateBytes(bytes.subarray(start, end)));
+      } catch (_) { body = ""; }
+    } else if (/\/Filter/.test(dict)) {
+      body = "";                       /* altri filtri: immagini, caratteri */
+    } else {
+      body = src.slice(start, end);
+    }
+    re.lastIndex = end;
+    if (/\bBT\b/.test(body)) out.push(...pdfContentLines(body));
+  }
+  return out.join("\n");
+}
+
+/* Pulsante "Scegli il PDF" o trascinamento: uno o più file. */
+async function importFromPdfFiles(fileList) {
+  const files = [...fileList].filter(Boolean);
+  if (!files.length) return;
+  const texts = [];
+  for (const f of files) {
+    try {
+      texts.push(await pdfToText(new Uint8Array(await f.arrayBuffer())));
+    } catch (_) {
+      texts.push("");
+    }
+  }
+  const text = texts.join("\n");
+  const parsed = text.trim() ? parseIrisPdfText(text) : { error: "empty" };
+  if (parsed.error || !parsed.days.length) {
+    importError(0, "", (files.length === 1 ? "Il file scelto" : "I file scelti") +
+      " non sembra" + (files.length === 1 ? "" : "no") + " il PDF di \"Stampa cartellino\" di IRIS, oppure non riesco a leggerl" +
+      (files.length === 1 ? "o" : "i") + ": scegli il PDF giusto o usa la copia (Ctrl+A, Ctrl+C) qui sotto.");
+    return;
+  }
+  importParsed(parsed);
+}
+
 function importFromText(text) {
   if (!text || !text.trim()) {
     importError(2, "Ripeti da qui: Ctrl+A nel PDF",
@@ -2894,6 +3081,11 @@ function importFromText(text) {
     return;
   }
 
+  importParsed(parsed);
+}
+
+/* Passo comune a PDF e copia: confronto con i dati e conflitti (R24, R25). */
+function importParsed(parsed) {
   const planned = planImport(parsed);
   if (planned.conflicts.length) {
     openConflictDialog(planned);
@@ -4296,7 +4488,7 @@ function render(a) {
       if (eff.excess > 0) {
         const note = document.createElement("span");
         note.className = "excess-note";
-        note.textContent = "(eccedente " + formatMinutes(eff.excess) + ")";
+        note.textContent = "(genera straordinario " + formatMinutes(eff.excess) + ")";
         effCell.appendChild(note);
       }
 
@@ -4596,6 +4788,29 @@ $("conflictApply").addEventListener("click", applyConflictChoices);
 $("conflictCancel").addEventListener("click", cancelConflictImport);
 $("conflictDialog").addEventListener("cancel", e => { e.preventDefault(); cancelConflictImport(); });
 $("importNew").addEventListener("click", () => setImportState("ready"));
+$("pdfChoose").addEventListener("click", () => $("pdfFile").click());
+$("pdfFile").addEventListener("change", async e => {
+  const files = [...e.target.files];
+  e.target.value = "";
+  await importFromPdfFiles(files);
+});
+for (const ev of ["dragenter", "dragover"]) {
+  $("irisImport").addEventListener(ev, e => {
+    if (!e.dataTransfer || ![...e.dataTransfer.types].includes("Files")) return;
+    e.preventDefault();
+    if ($("importExpanded").hidden) setImportState("ready");
+    $("pdfDrop").classList.add("dragover");
+  });
+}
+$("irisImport").addEventListener("dragleave", e => {
+  if (!$("irisImport").contains(e.relatedTarget)) $("pdfDrop").classList.remove("dragover");
+});
+$("irisImport").addEventListener("drop", async e => {
+  if (!e.dataTransfer || !e.dataTransfer.files.length) return;
+  e.preventDefault();
+  $("pdfDrop").classList.remove("dragover");
+  await importFromPdfFiles(e.dataTransfer.files);
+});
 $("importCancel").addEventListener("click", refreshImportBox);
 
 $("autosave").addEventListener("change", toggleAutosave);

@@ -1,5 +1,24 @@
 # Novità di Orario chiaro
 
+## 2.1.0 (18/12/2026)
+
+### Importazione dal file PDF, anche dal telefono
+- Nuovo pulsante **"Scegli il PDF"**: si sceglie il PDF di "Stampa
+  cartellino" scaricato da IRIS (anche più file insieme) e la pagina lo
+  legge da sola, senza copiare nulla. Sul computer si può anche trascinare
+  il file nel riquadro.
+- Il PDF è letto solo nel browser e scartato subito: non viene inviato né
+  salvato. Funziona anche aprendo la pagina dal disco.
+- Su telefono e tablet resta solo questa via; sul computer la copia con
+  Ctrl+A e Ctrl+C rimane come alternativa.
+
+### Giustificativi
+- I giustificativi **non vengono più tagliati** quando generano
+  straordinario: contano per intero, come in IRIS. Se la parte fuori dalla
+  fascia 9-12 genera straordinario compare un avviso, perché l'ufficio
+  personale potrebbe contestarlo, con il suggerimento di eliminare quella
+  parte.
+
 ## 2.0.1 (16/12/2026)
 
 ### Correzioni

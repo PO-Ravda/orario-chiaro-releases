@@ -1,6 +1,6 @@
 # Orario chiaro: regole di calcolo
 
-Estratto della documentazione tecnica contenuta in testa a `index.html` (versione 2.0.1).
+Estratto della documentazione tecnica contenuta in testa a `index.html` (versione 2.1.0).
 Il testo è scritto per essere letto anche da un assistente AI: allegando `index.html` a una richiesta di modifica si fornisce tutto il contesto.
 
 ## 1. Scopo
@@ -114,7 +114,7 @@ R5  Tabella del giorno
       decurtati in giallo con "(-HH:MM pausa)"; entrata aperta dentro la
       pausa già gialla con la decurtazione prevista.
     - Giustificativi: etichetta colorata con il codice, orario o durata,
-      effetto sul totale (+/-), "(eccedente HH:MM)" se ridotto da R17.
+      effetto sul totale (+/-), "(genera straordinario HH:MM)" (R17).
 
 R6  Totale ore di lavoro (come "H lav." di IRIS)
     - Lavoro netto: unione di coppie di timbrature e TRASA (senza doppioni)
@@ -282,18 +282,23 @@ R16 Giustificativi
       timbrature; un giustificativo IRIS modificato diventa manuale.
     - Casi particolari di TRASA (pause interne non timbrate): non gestiti.
 
-R17 Regola anti-straordinario sui giustificativi
-    - La parte di un giustificativo a intervallo DENTRO 09:00-12:00 conta
-      sempre per intero (anche se genera straordinari).
-    - La parte FUORI dalla fascia e le durate contano solo fino a portare
-      il totale al dovuto giornaliero (07:12 se non diverso; 0 il sabato e
-      la domenica): l'eccedenza non conta ed è segnalata.
-    - Esempio: lavoro 09-11 e 14-19, MVISM 11-13 -> MVISM conta 11-12,
-      12-13 eccedente; totale 08:00, straordinari 00:48.
+R17 Straordinario generato dai giustificativi (mai tagliati)
+    - I giustificativi contano SEMPRE per intero, come in IRIS: gli
+      istituti di assenza non vengono mai ridotti dalla pagina.
+    - La parte FUORI dalla fascia 9-12 e le durate che portano il totale
+      oltre il dovuto giornaliero (0 il sabato e la domenica) generano
+      straordinario: avviso "L'ufficio personale potrebbe contestarlo:
+      valuta di eliminare quella parte del giustificativo" e, in tabella,
+      "(genera straordinario HH:MM)". La parte dentro 9-12 non è segnalata.
+    - Esempio: lavoro 09-11 e 14-19, MVISM 11-13 -> MVISM conta 2:00,
+      totale 09:00, straordinari 01:48, di cui 01:00 (12-13) segnalata.
+    - Prima della 2.1.0 la parte che generava straordinario veniva
+      tagliata; IRIS invece la conta (es. 11/02/2026: 07:29).
 
 R18 Avvisi (sotto il riepilogo; puntino rosso nel calendario)
     - Timbrature sbilanciate.
-    - Codice non gestito; FERIE sotto le 02:00; giustificativo eccedente.
+    - Codice non gestito; FERIE sotto le 02:00; giustificativo che genera
+      straordinario fuori dalla fascia 9-12 (R17).
     - Dovuto giornaliero positivo ma inferiore a 06:00 (da IRIS o
       dall'orario settimanale).
     - Giornate intere (R28): timbrature non conteggiate, istituti non
@@ -497,8 +502,27 @@ R23 Trasferte e timbrature per servizio
     - Sui dati reali (07/07, 21/07, 06/08, 26/08, 01/12) nessun avviso;
       il 10/12 (U 15:36 per servizio senza TRASA) è segnalato.
 
+R30 Importazione dal file PDF (via principale, anche su telefono)
+    - In cima al riquadro "Importa da IRIS": "Scegli il PDF" (anche più
+      file insieme) e, sul computer, trascinamento del file nel riquadro.
+      Il file è letto solo nel browser e scartato (nessun invio, nessun
+      salvataggio); funziona anche aprendo la pagina dal disco.
+    - Lettura senza librerie (pdfToText): flussi di pagina non compressi
+      o FlateDecode (DecompressionStream del browser); blocchi BT/ET con
+      "x y Td" e "(testo) Tj"; pezzi raggruppati per riga (y) e ordinati
+      per x, con uno spazio dove c'è un vuoto (Courier, 0,6 em); le righe
+      di continuazione di un giorno (altre timbrature o giustificativi)
+      sono unite alla riga del giorno. Il testo passa poi da
+      parseIrisPdfText come la copia (R15) e da importParsed (R24, R25).
+    - File non leggibili o senza cartellino: errore "non sembra il PDF di
+      Stampa cartellino ... usa la copia (Ctrl+A, Ctrl+C) qui sotto".
+    - Su telefoni e tablet (pointer: coarse e hover: none) restano solo
+      "Scegli il PDF" e la nota di riservatezza: niente passaggi di copia
+      né trascinamento.
+
 R22 Riquadro "Importa da IRIS" (percorso guidato, macchina a stati)
-    - Quattro riquadri collegati da frecce con la condizione di passaggio:
+    - In cima la scelta del file PDF (R30), poi "oppure copia il testo dal
+      PDF aperto" e i quattro riquadri collegati da frecce con la condizione di passaggio:
       1 In IRIS ("Stampa cartellino", "apri il PDF") -> "PDF aperto" ->
       2 Seleziona tutto (Ctrl + A, nel PDF) -> "lascia i tasti" ->
       3 Copia (Ctrl + C) -> "torna qui" -> 4 Importa (pulsante).
@@ -538,10 +562,14 @@ R21 Calcolatrice orari (INDIPENDENTE dalle giornate)
 - Richieste IRIS non ancora approvate non compaiono nel PDF: vanno
   inserite a mano come giustificativi.
 - L'uscita prevista di IRIS (cartellino web) può differire: da indagare.
-- Ordine RECPB / regola R17: la soglia (dovuto giornaliero) della parte
-  eccedente si calcola dopo aver sottratto i RECPB.
+- Ordine RECPB / regola R17: la soglia (dovuto giornaliero) oltre cui un
+  giustificativo genera straordinario si calcola dopo aver sottratto i
+  RECPB.
 - Un festivo infrasettimanale non ancora importato ha il dovuto
   dell'orario settimanale finché non si importa il mese da IRIS.
+- PDF (R30): letti i PDF di testo di Stampa cartellino (Rave Reports);
+  PDF scansionati o con caratteri incorporati non standard non sono
+  gestiti (resta la copia).
 - Saldo del mese (R29): un mese mai importato né compilato risulta in
   debito pieno per tutti i giorni lavorativi passati.
 - Dopo l'inserimento il focus va sul pulsante "Inserisci" (disabilitato).
