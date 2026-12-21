@@ -1,6 +1,6 @@
 # Orario chiaro: regole di calcolo
 
-Estratto della documentazione tecnica contenuta in testa a `index.html` (versione 2.2.0).
+Estratto della documentazione tecnica contenuta in testa a `index.html` (versione 2.3.0).
 Il testo è scritto per essere letto anche da un assistente AI: allegando `index.html` a una richiesta di modifica si fornisce tutto il contesto.
 
 ## 1. Scopo
@@ -296,7 +296,11 @@ R17 Straordinario generato dai giustificativi (mai tagliati)
       tagliata; IRIS invece la conta (es. 11/02/2026: 07:29).
 
 R18 Avvisi (sotto il riepilogo; puntino rosso nel calendario)
-    - Timbrature sbilanciate.
+    - Timbrature sbilanciate, con le timbrature coinvolte: "Due entrate
+      di fila: E 08:00 ed E 13:30, manca un'uscita in mezzo", "Due uscite
+      di fila ...", "Uscita HH:MM senza entrata prima", "Entrata HH:MM
+      senza uscita" (anche l'entrata aperta di un giorno passato).
+    - Sovrapposizioni dei giustificativi (R31).
     - Codice non gestito; FERIE sotto le 02:00; giustificativo che genera
       straordinario fuori dalla fascia 9-12 (R17).
     - Dovuto giornaliero positivo ma inferiore a 06:00 (da IRIS o
@@ -306,7 +310,8 @@ R18 Avvisi (sotto il riepilogo; puntino rosso nel calendario)
     - Trasferte (R23): servizio non coperto da TRASA; timbratura normale
       dentro un TRASA.
     - Solo giorni passati: totale sotto 06:00 ("serve un giustificativo di
-      HH:MM"); assenze 9-12 non giustificate.
+      HH:MM"); assenze 9-12 non giustificate, con gli intervalli
+      scoperti ("00:05 (09:10-09:15)").
     - Uscita minima successiva all'uscita prevista (senza spunta e con
       assenze 9-12): la prevista le considera coperte da permesso, la
       minima no.
@@ -428,7 +433,57 @@ R26 Quadratura cartellino
       voce passa allo stato "in attesa" (R24); riga in grigio con "inviata
       il gg/mm/aaaa". Il movimento sparisce quando IRIS si allinea.
     - "Copia elenchi": testo con le quattro sezioni, da incollare dove si
-      vuole.
+      vuole (con "[NON CONFORME: ...]" sulle righe rosse).
+    - "Elimina" su ogni movimento (da inserire o inviato): finestra di
+      conferma "Eliminare la correzione del gg/mm/aaaa?" (o "la richiesta"
+      se inviata), con la voce ("Aggiunta di ...", "Eliminazione di ...",
+      "Modifica di ... in ...") e "La voce tornerà come in IRIS e il
+      conteggio del giorno cambierà." Per le richieste inviate in più:
+      "La pagina non può modificare IRIS: ricordati di ritirare la
+      richiesta anche lì ...". Pulsanti "No, mantienila" (con il fuoco) e
+      "Sì, elimina" (rosso). revertOp: aggiunta tolta, voce cancellata
+      ripristinata, voce modificata riportata al valore IRIS; spunta
+      tolta; nessun "Ripristina".
+    - Controllo delle correzioni (opProblems): per ogni movimento tranne
+      l'aggiunta di timbrature (mai segnalata) si applica il solo
+      movimento alla versione IRIS del giorno; un avviso rosso (R18) nuovo,
+      presente anche nella giornata con tutte le correzioni, rende la riga
+      rossa con il motivo sotto. Un avviso nuovo che nasce solo
+      dall'insieme delle correzioni colora tutte le righe controllate del
+      giorno ("insieme alle altre correzioni del giorno"). Vale anche per
+      le giornate che in IRIS avevano già problemi (contano solo gli
+      avvisi nuovi). In cima, se ci sono righe rosse: "N correzioni
+      renderebbero non conformi delle giornate: controlla le righe in
+      rosso prima di inviarle (date)".
+
+R32 Striscia della giornata (finestra dei giustificativi)
+    - Sotto il titolo: "La giornata · clic su un orario per usarlo" e i
+      riquadri del giorno in ordine di orario, anche su più righe:
+      timbrature "E 09:30" (verde) e "U 09:55" (arancione, "s" se per
+      servizio), giustificativi e trasferte con il colore del codice e il
+      codice sempre prima: "MVISM 09:55-11:20", durate in fondo ("RECPB
+      01:00"), giornate intere in testa ("LA giornata intera").
+    - Voci non ancora in IRIS (da inserire o in attesa): bordo tratteggiato.
+    - Anteprima del giustificativo che si sta inserendo (o modificando, al
+      posto di quello originale), con bordo blu al suo posto; rossa se si
+      sovrappone (R31), con i messaggi sotto la striscia.
+    - Clic su un riquadro (solo forma "Intervallo"): l'orario va in
+      "Dalle" se vuoto, altrimenti in "Alle" (o nell'ultimo dei due
+      toccato); per un giustificativo si usa la fine come "Dalle" e
+      l'inizio come "Alle".
+
+R31 Sovrapposizioni dei giustificativi (avviso rosso, R18)
+    - Giustificativo a intervallo sopra il lavoro timbrato (coppie E-U):
+      "PB 09:00-09:20 si sovrappone di 5 minuti al lavoro (entrata 09:15):
+      correggilo in 09:00-09:15"; se è tutto dentro il lavoro "eliminalo";
+      se restano più pezzi liberi "riducilo agli intervalli liberi ...".
+      Il calcolo non cambia (i minuti contano una volta sola, R6).
+    - Due giustificativi a intervallo sovrapposti: "RCOMS 09:00-10:00 e PB
+      09:30-10:30 si sovrappongono per 30 minuti (09:30-10:00)".
+    - Ammessi senza avviso: TRASA e TOREV sopra le timbrature (R23);
+      giornate intere e MD100 hanno le loro regole (R28).
+    - Sui PDF reali gennaio-settembre 2026: un solo caso, 24/06 RCOMS
+      09:00-10:54 con entrata alle 10:53 (1 minuto).
 
 R25 Finestra di confronto per i conflitti
     - Si apre all'importazione solo se almeno un giorno è in conflitto

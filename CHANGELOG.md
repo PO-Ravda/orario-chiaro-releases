@@ -1,5 +1,33 @@
 # Novità di Orario chiaro
 
+## 2.3.0 (21/12/2026)
+
+### Quadratura cartellino
+- Ogni riga ha il pulsante **"Elimina"**: toglie la correzione o la
+  richiesta e la voce torna com'è in IRIS. Viene sempre chiesta conferma
+  ("No, mantienila" / "Sì, elimina"); per le richieste già inviate la
+  finestra ricorda di ritirarle anche in IRIS.
+- Le correzioni che **renderebbero non conforme una giornata** (per
+  esempio l'eliminazione di un'uscita che andava bene, o un giustificativo
+  che si sovrappone al lavoro) sono in **rosso**, con il motivo spiegato.
+  All'apertura un riquadro in cima indica quante sono e in quali giorni.
+  L'aggiunta di timbrature non viene mai segnalata.
+
+### Avvisi più precisi
+- Gli avvisi dicono esattamente quali timbrature o intervalli sono
+  coinvolti: "Due entrate di fila: E 08:00 ed E 13:30", "Entrata 14:34
+  senza uscita", "Assenze nella fascia 9-12 non giustificate: 00:05
+  (09:10–09:15)".
+- Nuovo avviso per i **giustificativi che si sovrappongono** al lavoro o
+  tra loro, con la correzione suggerita ("correggilo in 09:00–09:15").
+
+### Finestra dei giustificativi
+- In cima, la **striscia della giornata**: timbrature, giustificativi e
+  trasferte in ordine di orario, con il codice prima dell'orario.
+- Mentre scrivi, il nuovo giustificativo compare al suo posto, **in rosso**
+  se si sovrappone a qualcosa.
+- Un clic su un riquadro copia il suo orario nel campo "Dalle" o "Alle".
+
 ## 2.2.0 (18/12/2026)
 
 ### Trasferte: il viaggio compensa il debito

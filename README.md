@@ -13,7 +13,7 @@ l'elenco dei movimenti da richiedere per mettere in quadratura il cartellino.
 È un **unico file HTML** (`index.html`), senza installazione e senza
 connessione a server: si apre con qualsiasi browser, anche dal disco.
 
-**Versione attuale: 2.2.0**. Novità e storico in [`CHANGELOG.md`](CHANGELOG.md).
+**Versione attuale: 2.3.0**. Novità e storico in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Come iniziare
 
@@ -64,7 +64,11 @@ nulla.
   potrebbe contestarlo. Nelle giornate
   intere (lavoro agile, ferie…) la pagina controlla quali altri istituti
   sono ammessi. Ogni voce mostra il suo stato: **IRIS**,
-  **da inserire** in IRIS o **in attesa** di autorizzazione.
+  **da inserire** in IRIS o **in attesa** di autorizzazione. Nella finestra
+  dei giustificativi la **striscia della giornata** mostra timbrature e
+  giustificativi in ordine di orario: il nuovo giustificativo compare al
+  suo posto, in rosso se si sovrappone a qualcosa, e un clic su un orario
+  lo copia nel campo.
 - Il **riepilogo** mostra totale ore (con il confronto "IRIS: 07:14 ✓"),
   saldo del giorno, straordinari, assenze 9-12, ore mancanti, uscita
   prevista e uscita minima (06:00). Sotto compaiono gli avvisi sulle situazioni da sistemare.
@@ -78,7 +82,9 @@ Il pulsante **"Quadratura cartellino"** elenca, per il mese visualizzato, i
 movimenti da fare in IRIS, divisi in trasferte, giustificativi e timbrature,
 più le situazioni ancora scoperte. Spunta "inviata" quando fai la richiesta:
 la riga sparisce da sola quando una nuova importazione trova il dato in IRIS.
-"Copia elenchi" copia tutto in un testo.
+"Copia elenchi" copia tutto in un testo. **"Elimina"** toglie una correzione o
+una richiesta (con conferma) e la voce torna com'è in IRIS. Le correzioni che
+renderebbero non conforme una giornata sono in rosso, con il motivo.
 
 ### Reimportare
 

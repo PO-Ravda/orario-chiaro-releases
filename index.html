@@ -320,7 +320,11 @@
        tagliata; IRIS invece la conta (es. 11/02/2026: 07:29).
 
  R18 Avvisi (sotto il riepilogo; puntino rosso nel calendario)
-     - Timbrature sbilanciate.
+     - Timbrature sbilanciate, con le timbrature coinvolte: "Due entrate
+       di fila: E 08:00 ed E 13:30, manca un'uscita in mezzo", "Due uscite
+       di fila ...", "Uscita HH:MM senza entrata prima", "Entrata HH:MM
+       senza uscita" (anche l'entrata aperta di un giorno passato).
+     - Sovrapposizioni dei giustificativi (R31).
      - Codice non gestito; FERIE sotto le 02:00; giustificativo che genera
        straordinario fuori dalla fascia 9-12 (R17).
      - Dovuto giornaliero positivo ma inferiore a 06:00 (da IRIS o
@@ -330,7 +334,8 @@
      - Trasferte (R23): servizio non coperto da TRASA; timbratura normale
        dentro un TRASA.
      - Solo giorni passati: totale sotto 06:00 ("serve un giustificativo di
-       HH:MM"); assenze 9-12 non giustificate.
+       HH:MM"); assenze 9-12 non giustificate, con gli intervalli
+       scoperti ("00:05 (09:10-09:15)").
      - Uscita minima successiva all'uscita prevista (senza spunta e con
        assenze 9-12): la prevista le considera coperte da permesso, la
        minima no.
@@ -452,7 +457,57 @@
        voce passa allo stato "in attesa" (R24); riga in grigio con "inviata
        il gg/mm/aaaa". Il movimento sparisce quando IRIS si allinea.
      - "Copia elenchi": testo con le quattro sezioni, da incollare dove si
-       vuole.
+       vuole (con "[NON CONFORME: ...]" sulle righe rosse).
+     - "Elimina" su ogni movimento (da inserire o inviato): finestra di
+       conferma "Eliminare la correzione del gg/mm/aaaa?" (o "la richiesta"
+       se inviata), con la voce ("Aggiunta di ...", "Eliminazione di ...",
+       "Modifica di ... in ...") e "La voce tornerà come in IRIS e il
+       conteggio del giorno cambierà." Per le richieste inviate in più:
+       "La pagina non può modificare IRIS: ricordati di ritirare la
+       richiesta anche lì ...". Pulsanti "No, mantienila" (con il fuoco) e
+       "Sì, elimina" (rosso). revertOp: aggiunta tolta, voce cancellata
+       ripristinata, voce modificata riportata al valore IRIS; spunta
+       tolta; nessun "Ripristina".
+     - Controllo delle correzioni (opProblems): per ogni movimento tranne
+       l'aggiunta di timbrature (mai segnalata) si applica il solo
+       movimento alla versione IRIS del giorno; un avviso rosso (R18) nuovo,
+       presente anche nella giornata con tutte le correzioni, rende la riga
+       rossa con il motivo sotto. Un avviso nuovo che nasce solo
+       dall'insieme delle correzioni colora tutte le righe controllate del
+       giorno ("insieme alle altre correzioni del giorno"). Vale anche per
+       le giornate che in IRIS avevano già problemi (contano solo gli
+       avvisi nuovi). In cima, se ci sono righe rosse: "N correzioni
+       renderebbero non conformi delle giornate: controlla le righe in
+       rosso prima di inviarle (date)".
+
+ R32 Striscia della giornata (finestra dei giustificativi)
+     - Sotto il titolo: "La giornata · clic su un orario per usarlo" e i
+       riquadri del giorno in ordine di orario, anche su più righe:
+       timbrature "E 09:30" (verde) e "U 09:55" (arancione, "s" se per
+       servizio), giustificativi e trasferte con il colore del codice e il
+       codice sempre prima: "MVISM 09:55-11:20", durate in fondo ("RECPB
+       01:00"), giornate intere in testa ("LA giornata intera").
+     - Voci non ancora in IRIS (da inserire o in attesa): bordo tratteggiato.
+     - Anteprima del giustificativo che si sta inserendo (o modificando, al
+       posto di quello originale), con bordo blu al suo posto; rossa se si
+       sovrappone (R31), con i messaggi sotto la striscia.
+     - Clic su un riquadro (solo forma "Intervallo"): l'orario va in
+       "Dalle" se vuoto, altrimenti in "Alle" (o nell'ultimo dei due
+       toccato); per un giustificativo si usa la fine come "Dalle" e
+       l'inizio come "Alle".
+
+ R31 Sovrapposizioni dei giustificativi (avviso rosso, R18)
+     - Giustificativo a intervallo sopra il lavoro timbrato (coppie E-U):
+       "PB 09:00-09:20 si sovrappone di 5 minuti al lavoro (entrata 09:15):
+       correggilo in 09:00-09:15"; se è tutto dentro il lavoro "eliminalo";
+       se restano più pezzi liberi "riducilo agli intervalli liberi ...".
+       Il calcolo non cambia (i minuti contano una volta sola, R6).
+     - Due giustificativi a intervallo sovrapposti: "RCOMS 09:00-10:00 e PB
+       09:30-10:30 si sovrappongono per 30 minuti (09:30-10:00)".
+     - Ammessi senza avviso: TRASA e TOREV sopra le timbrature (R23);
+       giornate intere e MD100 hanno le loro regole (R28).
+     - Sui PDF reali gennaio-settembre 2026: un solo caso, 24/06 RCOMS
+       09:00-10:54 con entrata alle 10:53 (1 minuto).
 
  R25 Finestra di confronto per i conflitti
      - Si apre all'importazione solo se almeno un giorno è in conflitto
@@ -649,6 +704,13 @@
    removeJust, justTimeText.
  - PDF (R30): inflateBytes, pdfLiteral, pdfContentLines, pdfToText,
    importFromPdfFiles, importParsed; ID pdfDrop, pdfChoose, pdfFile.
+ - Striscia (R32): justDraft, makeChip, pickTime, renderJustStrip,
+   lastJustField; ID justStrip, justStripNote.
+ - Quadratura (R26): quadItems, renderQuad, quadText, sentCell, irisDayCopy,
+   applyOpTo, warnTexts, opProblems, revertOp, opActionText, askDeleteOp,
+   confirmDeleteOp; ID quadDelDialog, quadDelTitle, quadDelWhat,
+   quadDelNote, quadDelNo, quadDelYes. Avvisi: justOverlapWarnings (R31),
+   a.windowGaps (intervalli scoperti 9-12).
  - Saldo del mese (R29): isErrorDay, monthBalance, renderMonthBalance;
    ID calBalance, calBalanceValue, calBalanceIris, calBalanceNotes.
  - Vista: render, originCell, actionsCell, renderCalendar, moveCalendar,
@@ -790,6 +852,40 @@
  P2  65 giorni con dati: totale della pagina = H lav. IRIS per tutti.
  P3  stesso PDF con flussi compressi + originale insieme -> 92 giorni.
  P4  file che non è un PDF -> errore con rimando alla copia.
+
+ Quadratura e avvisi (M22):
+ Q1  E09:15 U12:00 E13:00 E13:30 U17:00 + PB 09:00-09:20 + RCOMS
+     11:00-11:30 -> "Due entrate di fila: E 13:00 ed E 13:30 ...", PB "si
+     sovrappone di 5 minuti al lavoro (entrata 09:15): correggilo in
+     09:00-09:15", RCOMS "è interamente dentro il lavoro: eliminalo"; con
+     MVISM 09:10-09:30: "si sovrappongono per 10 minuti (09:10-09:20)".
+ Q2  E09:15 U17:00 + PB 09:00-09:10 -> assenze 9-12 "00:05 (09:10-09:15)".
+ Q3  "Elimina" su RCOMS aggiunto: conferma "Eliminare la correzione del
+     03/12/2026?", "No, mantienila" lascia tutto; inviata -> "Eliminare la
+     richiesta ..." con il promemoria per IRIS; "Sì, elimina" lo toglie.
+ Q4  eliminazione di U 16:57 e modifica di E 08:12 -> 08:15 il 02/12, poi
+     "Elimina" su entrambe -> timbrature di nuovo uguali a IRIS.
+ Q5  02/12 senza U 16:57 -> riquadro "(02/12)" e motivo "Entrata 14:34
+     senza uscita."; aggiunta di U 16:58 -> nessuna riga rossa.
+ Q6  aggiunta di una sola entrata -> mai segnalata.
+
+ Striscia della giornata (M23):
+ S2  E09:30 U09:55 E11:20 U12:00 + MVISM 09:55-11:20 + RECPB 01:00 ->
+     [E 09:30] [U 09:55] [MVISM 09:55-11:20] [E 11:20] [U 12:00] [RECPB
+     01:00]; scrivendo PB 09:00-09:30 l'anteprima va in testa, non rossa.
+ S3  E09:30 U12:00, "Dalle" 09:00 e clic su [E 09:30] -> "Alle" 09:30;
+     con 09:40 l'anteprima è rossa: "si sovrappone di 10 minuti al lavoro".
+ S4  RCOMS aggiunto e non ancora in IRIS -> riquadro tratteggiato.
+
+ Cartellino inventato (tests/fixtures/inventato_*, ottobre-dicembre 2025):
+ V1  stessi 92 giorni da Firefox, Acrobat e PDF; nessun dato personale.
+ V2  ogni giorno con dati: totale della pagina = H lav. del file (totali
+     calcolati dalla pagina: prova di regressione); novembre +13:03 e
+     dicembre +15:41 "IRIS ✓"; ottobre +12:52 "IRIS: +05:40 ≠" con "1
+     giorno da sistemare escluso" (30/10 non in sequenza).
+ V3  casi: sovrapposizioni (04/11, 25/11), PB che genera straordinario
+     (12/11), MD100 dominante (28/10), sabato lavorato (08/11).
+ Sui PDF veri: tests/verifica_iris.py (fuori dal repository).
 
  Giustificativi (manuali):
  G1  E09:00 U11:00 E14:00 U19:00 + MVISM 11:00-13:00
@@ -938,6 +1034,18 @@
  - 2026-12-18  M21 (versione 2.2.0): TOREV compensa il debito fino al
                dovuto giornaliero senza generare straordinario; il lavoro
                vero conta sempre per intero (R23).
+ - 2026-12-21  M22: Quadratura con "Elimina" (con conferma) e controllo
+               delle correzioni che renderebbero non conformi le giornate
+               (righe rosse con motivo, riquadro in cima) (R26); avvisi
+               per le sovrapposizioni dei giustificativi (R31); avvisi
+               dettagliati con timbrature e intervalli coinvolti (R18).
+ - 2026-12-21  M23: striscia della giornata nella finestra dei
+               giustificativi, in ordine di orario, con anteprima (rossa se
+               si sovrappone) e clic per riempire l'orario (R32).
+ - 2026-12-21  M24 (versione 2.3.0): cartellino inventato di prova in tre
+               formati (tests/genera_cartellino_inventato.py) e script
+               tests/verifica_iris.py per controllare le regole sui PDF
+               veri senza copiarli nel repository.
 ================================================================================
 -->
 <html lang="it">
@@ -1234,6 +1342,28 @@
   .act-mod { color: #8a4b00; font-weight: 600; }
   .act-del { color: #a40000; font-weight: 600; }
   .quad-empty { color: #6d737b; font-size: .88rem; }
+  .strip-label { font-size: .78rem; color: #5f6670; margin-top: 4px; }
+  .strip { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 4px; }
+  .chip {
+    font: inherit; font-size: .8rem; line-height: 1.2; padding: 4px 8px; border-radius: 6px;
+    border: 1px solid #c9ced6; background: #fff; color: #1f2430; cursor: pointer; white-space: nowrap;
+  }
+  .chip-E { background: #e7f6ec; border-color: #6fbf8a; color: #155c2e; }
+  .chip-U { background: #fff1e0; border-color: #f0a450; color: #8a4a00; }
+  .chip-j { color: #fff; border-color: transparent; }
+  .chip sup { font-size: .65rem; margin-left: 2px; }
+  .chip.pending { outline: 2px dashed #5f6670; outline-offset: 1px; }
+  .chip.preview { outline: 2px solid #1e4f9c; outline-offset: 1px; }
+  .chip.preview.bad { background: #b3261e !important; color: #fff; outline-color: #b3261e; }
+  .strip-note { color: #8a1010; font-size: .8rem; white-space: pre-line; margin-bottom: 8px; }
+  .quad-bad td { background: #fdecec !important; color: #8a1010; }
+  .quad-reason-row td { background: #fdecec; color: #8a1010; font-size: .82rem; padding-top: 0 !important; }
+  .quad-alert {
+    background: #fdecec; border: 1px solid #e3a1a1; color: #8a1010; border-radius: 8px;
+    padding: 10px 12px; margin-bottom: 12px; font-weight: 600; font-size: .9rem;
+  }
+  .quad-del { margin-left: 10px; font-size: .8rem; padding: 3px 8px; }
+  button.danger { background: #b3261e; border-color: #b3261e; color: #fff; }
   .quad-sent { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; cursor: pointer; white-space: nowrap; }
 
   /* ===== Finestra di confronto (conflitti) ===== */
@@ -1761,6 +1891,20 @@
   </div>
 </dialog>
 
+<dialog id="quadDelDialog">
+  <form method="dialog">
+    <div class="dialog-body">
+      <h2 id="quadDelTitle">Eliminare la correzione?</h2>
+      <p id="quadDelWhat" style="font-weight:600;"></p>
+      <p id="quadDelNote" class="hint"></p>
+      <div class="dialog-actions">
+        <button id="quadDelNo" type="button">No, mantienila</button>
+        <button id="quadDelYes" class="danger" type="button">Sì, elimina</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="weeklyDialog">
   <form method="dialog" id="weeklyForm">
     <div class="dialog-body">
@@ -1796,6 +1940,9 @@
   <form method="dialog" id="justForm">
     <div class="dialog-body">
       <h2 id="justTitle">Aggiungi giustificativo</h2>
+      <div class="strip-label">La giornata · clic su un orario per usarlo</div>
+      <div id="justStrip" class="strip" aria-label="Timbrature e giustificativi del giorno in ordine di orario"></div>
+      <div id="justStripNote" class="strip-note" aria-live="polite"></div>
 
       <div class="field">
         <label for="justCode">Tipo</label>
@@ -1871,7 +2018,7 @@ const DAY_END = 24 * 60;
  * da aumentare SOLO se cambia la struttura, aggiungendo un convertitore in
  * DATA_MIGRATIONS. Il campo "version" del salvataggio è il formato.
  */
-const APP_VERSION = "2.2.0";
+const APP_VERSION = "2.3.0";
 const DATA_FORMAT = 2;
 /* Dalla 2.0.0 si riparte da zero: i formati precedenti non sono convertiti (R27). */
 const MIN_DATA_FORMAT = 2;
@@ -2451,11 +2598,14 @@ function analyzeDay(day) {
       overlapIv(presence, MANDATORY_WINDOW_START, MANDATORY_WINDOW_END));
   };
   const windowAbs = windowAbsWith(openEntry ? openEntry.time : null);
+  /* Intervalli scoperti della fascia 9-12 (per gli avvisi dettagliati). */
+  const windowGaps = (!hasContent || ggJusts.length) ? [] : subtractIv([[MANDATORY_WINDOW_START, MANDATORY_WINDOW_END]],
+    unionIv([...workIv, ...coverOnly, ...travelIv, ...(openEntry ? [[openEntry.time, DAY_END]] : [])]));
 
   return {
     day, due, dueSrc, extra, balance: total - due, ordered, pairs, intervals, unmatchedExits, unmatchedEntries, openEntry,
     openDeduction, lunch, workIv, coverOnly, justs, ggJusts, effects, total,
-    windowAbs, windowAbsWith, hasContent
+    windowAbs, windowAbsWith, windowGaps, hasContent
   };
 }
 
@@ -2569,9 +2719,26 @@ function dayWarnings(a) {
   const isPast = day.key < todayKey();
   const hasStamps = a.ordered.length > 0;
 
-  if (a.unmatchedExits.size || a.unmatchedEntries.size) {
-    list.push({ level: "warn", text: "Timbrature sbilanciate (righe in rosso)." });
+  /* Timbrature sbilanciate, con le timbrature coinvolte (R18). */
+  a.ordered.forEach((st, i) => {
+    const prev = a.ordered[i - 1], next = a.ordered[i + 1];
+    if (a.unmatchedEntries.has(st.id)) {
+      list.push({ level: "warn", text: next && next.direction === "E"
+        ? "Due entrate di fila: E " + formatMinutes(st.time) + " ed E " + formatMinutes(next.time) + ", manca un'uscita in mezzo."
+        : "Entrata " + formatMinutes(st.time) + " senza uscita." });
+    }
+    if (a.unmatchedExits.has(st.id)) {
+      list.push({ level: "warn", text: prev && prev.direction === "U"
+        ? "Due uscite di fila: U " + formatMinutes(prev.time) + " e U " + formatMinutes(st.time) + ", manca un'entrata in mezzo."
+        : "Uscita " + formatMinutes(st.time) + " senza entrata prima." });
+    }
+  });
+  if (a.openEntry && isPast && !a.ggJusts.length) {
+    list.push({ level: "warn", text: "Entrata " + formatMinutes(a.openEntry.time) + " senza uscita." });
   }
+
+  /* Sovrapposizioni dei giustificativi (R31). */
+  if (!a.ggJusts.length) for (const w of justOverlapWarnings(a)) list.push(w);
 
   for (const j of a.justs) {
     const t = justType(j.code);
@@ -2586,7 +2753,7 @@ function dayWarnings(a) {
       }
     }
     if (eff && eff.excess > 0) {
-      list.push({ level: "warn", text: j.code + ": " + formatMinutes(eff.excess) +
+      list.push({ level: "warn", text: j.code + " " + justTimeText(j) + ": " + formatMinutes(eff.excess) +
         " fuori dalla fascia 9-12 generano straordinario. L'ufficio personale potrebbe contestarlo: " +
         "valuta di eliminare quella parte del giustificativo." });
     }
@@ -2664,7 +2831,8 @@ function dayWarnings(a) {
         formatMinutes(MIN_DAY - a.total) + "." });
     }
     if (a.windowAbs > 0) {
-      list.push({ level: "warn", text: "Assenze nella fascia 9-12 non giustificate: " + formatMinutes(a.windowAbs) + "." });
+      list.push({ level: "warn", text: "Assenze nella fascia 9-12 non giustificate: " + formatMinutes(a.windowAbs) +
+        " (" + a.windowGaps.map(([x, y]) => formatMinutes(x) + "–" + formatMinutes(y)).join(", ") + ")." });
     }
   }
 
@@ -2689,6 +2857,172 @@ function dayWarnings(a) {
   }
 
   return list;
+}
+
+/*
+ * Sovrapposizioni dei giustificativi a intervallo (R31):
+ * - con il lavoro timbrato (coppie E-U): escluse le trasferte (TRASA,
+ *   TOREV), che possono stare sopra le timbrature (R23); il messaggio
+ *   propone l'intervallo libero;
+ * - tra due giustificativi, con l'intervallo sovrapposto.
+ */
+function justOverlapWarnings(a) {
+  const out = [];
+  const ivJusts = a.justs.filter(j => j.kind === "interval").sort((x, y) => x.start - y.start);
+  const work = a.pairs.map(p => [p.entry.time, p.exit.time]);
+  const fm = formatMinutes;
+  for (const j of ivJusts) {
+    if (["TRASA", "TOREV"].includes(j.code)) continue;
+    const hit = work.filter(([x, y]) => overlapMinutes(x, y, j.start, j.end) > 0);
+    if (!hit.length) continue;
+    const mins = hit.reduce((t, [x, y]) => t + overlapMinutes(x, y, j.start, j.end), 0);
+    const [x, y] = hit[0];
+    const ref = hit.length > 1 ? "lavoro" :
+      (x > j.start && x < j.end && y >= j.end) ? "entrata " + fm(x) :
+      (y > j.start && y < j.end && x <= j.start) ? "uscita " + fm(y) : "lavoro " + fm(x) + "–" + fm(y);
+    const free = subtractIv([[j.start, j.end]], work);
+    const fix = !free.length ? "è interamente dentro il lavoro: eliminalo" :
+      free.length === 1 ? "correggilo in " + fm(free[0][0]) + "–" + fm(free[0][1]) :
+      "riducilo agli intervalli liberi " + free.map(([p, q]) => fm(p) + "–" + fm(q)).join(" e ");
+    out.push({ level: "warn", text: j.code + " " + fm(j.start) + "–" + fm(j.end) + " si sovrappone di " +
+      (mins >= 60 ? fm(mins) : mins + (mins === 1 ? " minuto" : " minuti")) + " al lavoro (" + ref + "): " + fix + "." });
+  }
+  for (let i = 0; i < ivJusts.length; i++) {
+    for (let k = i + 1; k < ivJusts.length; k++) {
+      const p = ivJusts[i], q = ivJusts[k];
+      const from = Math.max(p.start, q.start), to = Math.min(p.end, q.end);
+      if (to <= from) continue;
+      const mins = to - from;
+      out.push({ level: "warn", text: p.code + " " + fm(p.start) + "–" + fm(p.end) + " e " + q.code + " " +
+        fm(q.start) + "–" + fm(q.end) + " si sovrappongono per " +
+        (mins >= 60 ? fm(mins) : mins + (mins === 1 ? " minuto" : " minuti")) + " (" + fm(from) + "–" + fm(to) + ")." });
+    }
+  }
+  return out;
+}
+
+/* ---------- Controllo delle correzioni (R26) ---------- */
+
+/* Copia della giornata com'è in IRIS (stessi dovuto e note). */
+function irisDayCopy(day) {
+  return { key: day.key, recover: day.recover, iris: day.iris, sent: {},
+    stamps: day.iris.snapshot.stamps.map((x, i) => ({ id: -1 - i, time: x.time, direction: x.direction,
+      service: !!x.service, auto: true, iris: null })),
+    justs: day.iris.snapshot.justs.map((x, i) => ({ id: -1001 - i, code: x.code, kind: x.kind, start: x.start,
+      end: x.end, minutes: x.minutes, auto: true, iris: null })) };
+}
+
+/* Applica un'operazione (add, del, mod) a una copia della giornata. */
+let simId = -100000;
+function applyOpTo(copy, op) {
+  const list = op.kind === "S" ? copy.stamps : copy.justs;
+  const fresh = x => op.kind === "S"
+    ? { id: simId--, time: x.time, direction: x.direction, service: !!x.service, auto: false, iris: null }
+    : { id: simId--, code: x.code, kind: x.kind, start: x.start, end: x.end, minutes: x.minutes, auto: false, iris: null };
+  if (op.type === "add") { list.push(fresh(op.cur)); return; }
+  const k = itemKey(op.kind, op.orig);
+  const i = list.findIndex(x => itemKey(op.kind, x) === k);
+  if (i < 0) return;
+  if (op.type === "del") list.splice(i, 1);
+  else list.splice(i, 1, fresh(op.cur));
+}
+
+function warnTexts(day) {
+  return new Set(dayWarnings(analyzeDay(day)).filter(w => w.level === "warn").map(w => w.text));
+}
+
+/*
+ * Correzioni che rendono non conforme una giornata (R26): per ogni
+ * operazione controllata (tutte tranne l'aggiunta di timbrature) si
+ * applica la sola operazione alla versione IRIS; un avviso rosso nuovo,
+ * presente anche nella giornata con tutte le correzioni, rende la riga
+ * rossa. Un avviso nuovo dovuto solo all'insieme delle correzioni colora
+ * tutte le righe controllate del giorno.
+ * Restituisce Map(op.key -> [motivi]).
+ */
+function opProblems(day) {
+  const res = new Map();
+  if (!day.iris) return res;
+  const ops = localOps(day);
+  const checked = ops.filter(op => !(op.kind === "S" && op.type === "add"));
+  if (!checked.length) return res;
+  const base = warnTexts(irisDayCopy(day));
+  const final = warnTexts(day);
+  const explained = new Set();
+  for (const op of checked) {
+    const copy = irisDayCopy(day);
+    applyOpTo(copy, op);
+    const reasons = [...warnTexts(copy)].filter(t => !base.has(t) && final.has(t));
+    if (reasons.length) {
+      res.set(op.key, reasons);
+      reasons.forEach(t => explained.add(t));
+    }
+  }
+  const onlyAdds = irisDayCopy(day);
+  for (const op of ops) if (op.kind === "S" && op.type === "add") applyOpTo(onlyAdds, op);
+  const addsWarn = warnTexts(onlyAdds);
+  const together = [...final].filter(t => !base.has(t) && !explained.has(t) && !addsWarn.has(t));
+  if (together.length) {
+    for (const op of checked) {
+      res.set(op.key, [...(res.get(op.key) || []), ...together.map(t => t + " (insieme alle altre correzioni del giorno)")]);
+    }
+  }
+  return res;
+}
+
+/* ---------- Elimina una correzione (R26) ---------- */
+
+/* Riporta la voce dell'operazione com'è in IRIS. */
+function revertOp(day, op) {
+  const list = op.kind === "S" ? day.stamps : day.justs;
+  if (op.type === "add") {
+    const i = list.indexOf(op.item);
+    if (i >= 0) list.splice(i, 1);
+  } else if (op.type === "mod") {
+    const it = op.item;
+    if (op.kind === "S") Object.assign(it, { time: op.orig.time, direction: op.orig.direction, service: !!op.orig.service });
+    else Object.assign(it, { code: op.orig.code, kind: op.orig.kind, start: op.orig.start, end: op.orig.end, minutes: op.orig.minutes });
+    it.auto = true;
+    it.iris = null;
+    if (op.kind === "S") it.conflict = null;
+  } else {
+    list.push(...(op.kind === "S" ? cloneSnapshotStamps([op.orig]) : cloneSnapshotJusts([op.orig])));
+  }
+  if (day.sent) delete day.sent[op.key];
+}
+
+let pendingDelete = null;
+
+function opActionText(op) {
+  const d = x => describeItem(op.kind, x);
+  if (op.type === "add") return "Aggiunta di " + d(op.cur);
+  if (op.type === "del") return "Eliminazione di " + d(op.orig);
+  return "Modifica di " + d(op.orig) + " in " + d(op.cur);
+}
+
+function askDeleteOp(row) {
+  pendingDelete = row;
+  const what = row.sent ? "la richiesta" : "la correzione";
+  $("quadDelTitle").textContent = "Eliminare " + what + " del " + formatDateShort(row.key) + "?";
+  $("quadDelWhat").textContent = opActionText(row.op) + ".";
+  $("quadDelNote").textContent = "La voce tornerà come in IRIS e il conteggio del giorno cambierà." + (row.sent
+    ? " La pagina non può modificare IRIS: ricordati di ritirare la richiesta anche lì, altrimenti, se verrà approvata, ricomparirà alla prossima importazione."
+    : "");
+  $("quadDelDialog").showModal();
+  $("quadDelNo").focus();
+}
+
+function confirmDeleteOp() {
+  const row = pendingDelete;
+  pendingDelete = null;
+  $("quadDelDialog").close();
+  if (!row) return;
+  revertOp(row.day, row.op);
+  changed();
+  renderQuad();
+  const act = opActionText(row.op);
+  $("quadMessage").textContent = "Eliminata: " + act.charAt(0).toLowerCase() + act.slice(1) + " del " + formatDateShort(row.key) + ".";
+  $("quadMessage").className = "message ok";
 }
 
 /* Stato sintetico per il calendario. */
@@ -3395,6 +3729,12 @@ function sentCell(row) {
   });
   label.append(cb, row.sent ? " inviata il " + formatDateShort(row.sent) : " inviata");
   td.appendChild(label);
+  const del = document.createElement("button");
+  del.type = "button";
+  del.className = "quad-del";
+  del.textContent = "Elimina";
+  del.addEventListener("click", () => askDeleteOp(row));
+  td.appendChild(del);
   return td;
 }
 
@@ -3421,8 +3761,19 @@ function quadBlock(title, count, headers, rows, makeCells, extraClass, unit = ["
   for (const r of rows) {
     const tr = document.createElement("tr");
     if (r.sent) tr.className = "sent";
-    for (const cell of makeCells(r)) tr.appendChild(cell);
+    if (r.problems) tr.classList.add("quad-bad");
+    const cells = makeCells(r);
+    for (const cell of cells) tr.appendChild(cell);
     table.appendChild(tr);
+    if (r.problems) {
+      const tr2 = document.createElement("tr");
+      tr2.className = "quad-reason-row";
+      const cell = document.createElement("td");
+      cell.colSpan = cells.length;
+      cell.textContent = "⚠ " + r.problems.join(" ");
+      tr2.appendChild(cell);
+      table.appendChild(tr2);
+    }
   }
   block.appendChild(table);
   return block;
@@ -3446,6 +3797,23 @@ function renderQuad() {
   $("quadTitle").textContent = "Quadratura cartellino · " + MONTH_NAMES[m - 1] + " " + y;
   const body = $("quadBody");
   body.innerHTML = "";
+
+  /* Correzioni che rendono non conformi delle giornate (R26). */
+  const probs = new Map();
+  for (const r of [...q.trasferte, ...q.giustificativi, ...q.timbrature]) {
+    if (!probs.has(r.key)) probs.set(r.key, opProblems(r.day));
+    const p = probs.get(r.key).get(r.op.key);
+    if (p) r.problems = p;
+  }
+  const bad = [...q.trasferte, ...q.giustificativi, ...q.timbrature].filter(r => r.problems);
+  if (bad.length) {
+    const box = document.createElement("div");
+    box.className = "quad-alert";
+    const dates = [...new Set(bad.map(r => r.key))].map(k => { const { d, m } = parseKey(k); return pad2(d) + "/" + pad2(m); });
+    box.textContent = "⚠ " + bad.length + (bad.length === 1 ? " correzione renderebbe" : " correzioni renderebbero") +
+      " non conformi delle giornate: controlla le righe in rosso prima di inviarle (" + dates.join(", ") + ").";
+    body.appendChild(box);
+  }
 
   body.appendChild(quadBlock("Trasferte (TRASA servizio attivo, TOREV viaggio)", q.trasferte.length,
     ["Giorno", "Tipo", "Dalle – alle", "Azione in IRIS", ""],
@@ -3480,7 +3848,8 @@ function quadText() {
   const { y, m } = monthOf(currentKey);
   const q = quadItems(y, m);
   const lines = ["Quadratura cartellino · " + MONTH_NAMES[m - 1] + " " + y, ""];
-  const sentTxt = r => (r.sent ? " [inviata il " + formatDateShort(r.sent) + "]" : "");
+  const sentTxt = r => (r.sent ? " [inviata il " + formatDateShort(r.sent) + "]" : "") +
+    (() => { const p = opProblems(r.day).get(r.op.key); return p ? " [NON CONFORME: " + p.join(" ") + "]" : ""; })();
   const section = (title, rows, fmt) => {
     lines.push(title.toUpperCase());
     if (!rows.length) lines.push("- niente da fare");
@@ -4213,6 +4582,99 @@ function clearAll() {
 /*  GIUSTIFICATIVI (R16)                                               */
 /* ================================================================== */
 
+/*
+ * Striscia della giornata nella finestra dei giustificativi (R32):
+ * timbrature e giustificativi in ordine di orario (giornate intere in
+ * testa, durate in fondo), codice sempre prima dell'orario; voci non
+ * ancora in IRIS tratteggiate; anteprima del giustificativo che si sta
+ * inserendo, rossa se si sovrappone (R31). Clic su un riquadro: l'orario
+ * va in "Dalle" (se vuoto) o in "Alle".
+ */
+let lastJustField = null;
+
+function justDraft() {
+  const code = $("justCode").value, kind = selectedJustKind();
+  if (kind === "interval") {
+    const a = parseTime($("justStart").value), b = parseTime($("justEnd").value);
+    return a !== null && b !== null && b > a ? { id: -9, code, kind, start: a, end: b, minutes: null, auto: false, iris: null } : null;
+  }
+  if (kind === "duration") {
+    const m = parseTime($("justDuration").value);
+    return m ? { id: -9, code, kind, start: null, end: null, minutes: m, auto: false, iris: null } : null;
+  }
+  return kind === "day" ? { id: -9, code, kind, start: null, end: null, minutes: null, auto: false, iris: null } : null;
+}
+
+function makeChip(text, cls, onPick, title) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "chip " + cls;
+  b.textContent = text;
+  if (title) b.title = title;
+  if (onPick) b.addEventListener("click", onPick);
+  return b;
+}
+
+function pickTime(start, end) {
+  if ($("justIntervalFields").hidden) return;
+  const target = $("justStart").value === "" ? "justStart"
+    : ($("justEnd").value === "" ? "justEnd" : (lastJustField || "justEnd"));
+  $(target).value = formatMinutes(target === "justStart" ? end : start);
+  lastJustField = target;
+  renderJustStrip();
+}
+
+function renderJustStrip() {
+  const day = getDay();
+  const strip = $("justStrip");
+  strip.textContent = "";
+  const others = day.justs.filter(j => j.id !== editingJustId);
+  const draft = justDraft();
+  const items = [];
+  const pending = (kind, it) => (itemState(day, kind, it) === "iris" ? "" : " pending");
+  for (const st of day.stamps) {
+    items.push({ t: st.time, o: st.direction === "U" ? 0 : 1, el: () => {
+      const c = makeChip(st.direction + " " + formatMinutes(st.time), "chip-" + st.direction + pending("S", st),
+        () => pickTime(st.time, st.time), st.service ? "timbratura per servizio" : "");
+      if (st.service) { const sup = document.createElement("sup"); sup.textContent = "s"; c.appendChild(sup); }
+      return c;
+    } });
+  }
+  const justChip = (j, extra) => {
+    const text = j.code + (j.kind === "interval" ? " " + formatMinutes(j.start) + "–" + formatMinutes(j.end)
+      : j.kind === "duration" ? " " + formatMinutes(j.minutes) : " giornata intera");
+    const c = makeChip(text, "chip-j" + extra, j.kind === "interval" ? () => pickTime(j.start, j.end) : null, justType(j.code).label);
+    c.style.background = justType(j.code).color || "#5f6670";
+    return c;
+  };
+  for (const j of others) {
+    const order = j.kind === "day" ? -1 : j.kind === "duration" ? DAY_END + 1 : j.start;
+    items.push({ t: order, o: 2, el: () => justChip(j, pending("J", j)) });
+  }
+  let note = "";
+  if (draft) {
+    let bad = false;
+    if (draft.kind === "interval") {
+      const a = analyzeDay({ ...day, justs: [...others, draft] });
+      const tag = draft.code + " " + formatMinutes(draft.start) + "–" + formatMinutes(draft.end);
+      const ws = justOverlapWarnings(a).filter(w => w.text.includes(tag));
+      bad = ws.length > 0;
+      note = ws.map(w => "⚠ " + w.text).join("\n");
+    }
+    const order = draft.kind === "day" ? -1 : draft.kind === "duration" ? DAY_END + 2 : draft.start;
+    items.push({ t: order, o: 3, el: () => justChip(draft, " preview" + (bad ? " bad" : "")) });
+  }
+  items.sort((x, y) => x.t - y.t || x.o - y.o);
+  for (const it of items) strip.appendChild(it.el());
+  if (!items.length) {
+    const empty = document.createElement("span");
+    empty.className = "field-hint";
+    empty.textContent = "Nessuna timbratura o giustificativo in questo giorno.";
+    strip.appendChild(empty);
+  }
+  $("justStripNote").textContent = note;
+}
+
 function selectedJustKind() {
   return document.querySelector('input[name="justKind"]:checked')?.value || null;
 }
@@ -4262,6 +4724,8 @@ function openJust(id = null) {
   $("justDuration").value = just && just.kind === "duration" ? formatMinutes(just.minutes) : "";
   $("justTitle").textContent = just ? "Modifica giustificativo" : "Aggiungi giustificativo";
   $("justError").textContent = "";
+  lastJustField = null;
+  renderJustStrip();
   $("justDialog").showModal();
   select.focus();
 }
@@ -4784,6 +5248,8 @@ $("recoverDebt").addEventListener("change", () => {
   changed();
 });
 $("weeklyBtn").addEventListener("click", () => openWeekly());
+$("quadDelNo").addEventListener("click", () => { pendingDelete = null; $("quadDelDialog").close(); });
+$("quadDelYes").addEventListener("click", confirmDeleteOp);
 $("adaptWeekly").addEventListener("click", () => { const mm = dueMismatch(); if (mm) openWeekly(mm); });
 $("cancelWeekly").addEventListener("click", closeWeekly);
 $("confirmWeekly").addEventListener("click", confirmWeekly);
@@ -4807,8 +5273,12 @@ $("editForm").addEventListener("keydown", e => {
 $("editDialog").addEventListener("cancel", e => { e.preventDefault(); closeEdit(); });
 
 $("addJust").addEventListener("click", () => openJust());
-$("justCode").addEventListener("change", refreshJustKinds);
-document.querySelectorAll('input[name="justKind"]').forEach(i => i.addEventListener("change", refreshJustKinds));
+$("justCode").addEventListener("change", () => { refreshJustKinds(); renderJustStrip(); });
+document.querySelectorAll('input[name="justKind"]').forEach(i => i.addEventListener("change", () => { refreshJustKinds(); renderJustStrip(); }));
+for (const id of ["justStart", "justEnd", "justDuration"]) {
+  $(id).addEventListener("input", () => setTimeout(renderJustStrip));
+  if (id !== "justDuration") $(id).addEventListener("focus", () => { lastJustField = id; });
+}
 $("confirmJust").addEventListener("click", confirmJust);
 $("cancelJust").addEventListener("click", closeJust);
 $("justForm").addEventListener("keydown", e => {
